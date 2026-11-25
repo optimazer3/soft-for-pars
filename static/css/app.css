@@ -405,8 +405,11 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 .grid.kpi-table th { vertical-align: middle; line-height: 1.3; }
 .grid.kpi-table .column-label {
   position: relative;
-  display: inline-grid;
-  grid-template-rows: 16px 13px;
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 29px;
+  line-height: 16px;
   padding: 0;
   border: 0;
   background: none;
@@ -419,10 +422,11 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 .grid.kpi-table .v .recording-count { flex-shrink: 0; }
 .grid.kpi-table .arrow {
   position: absolute;
-  top: 2px;
+  top: calc(50% - 4px);
   left: calc(100% + 2px);
   margin: 0;
 }
+.grid.kpi-table .column-label:has(small) .arrow { top: 2px; }
 #report-status[hidden] { display: none; }
 .signal-status { color: var(--text-2); margin-bottom: 12px; }
 .grid.kpi-table td, .grid.kpi-table th { padding-left: 7px; padding-right: 7px; }

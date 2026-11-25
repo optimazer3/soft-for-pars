@@ -62,6 +62,7 @@ class Collector:
         self._http: httpx.AsyncClient | None = None
         self._client_locks: dict[int, asyncio.Lock] = {}
         self._run_lock = asyncio.Lock()
+        self._run_task: asyncio.Task | None = None
 
     @property
     def http(self) -> httpx.AsyncClient:
@@ -75,6 +76,9 @@ class Collector:
         return self._http
 
     async def close(self) -> None:
+        if self._run_task is not None and not self._run_task.done():
+            self._run_task.cancel()
+            await asyncio.gather(self._run_task, return_exceptions=True)
         if self._http:
             await self._http.aclose()
 
@@ -168,8 +172,9 @@ class Collector:
         return ago if ago < cooldown_min else None
 
     async def sync_client(self, client_id: int, respect_cooldown: bool = True, *,
-                          missing_day: date | None = None) -> dict:
-        settings = await self._apply_settings()
+                          missing_day: date | None = None, settings: dict | None = None) -> dict:
+        if settings is None:
+            settings = await self._apply_settings()
         lock = self._client_locks.setdefault(client_id, asyncio.Lock())
         async with lock:
             at = db.now()
@@ -212,90 +217,119 @@ class Collector:
                 if client_id in self.state.active:
                     self.state.active.remove(client_id)
 
-    async def sync_all(self, trigger: str = "manual") -> None:
-        if self._run_lock.locked():
-            return
+    async def start_sync_all(self, trigger: str = "manual") -> dict:
+        """Return the new run's initialized progress, or the active run's progress."""
         async with self._run_lock:
+            if self._run_task is not None and not self._run_task.done():
+                return self.status()
             settings = await self._apply_settings()
-            cooldown = int(settings.get("cooldown_min") or 0)
             rows = await adb(db.query, "SELECT * FROM app.clients WHERE enabled ORDER BY name")
-            self.state = SyncState(running=True, total=len(rows), started_at=db.now_iso(), trigger=trigger)
-            requests_before = self.throttle.requests_sent
+            self.state = SyncState(running=bool(rows), total=len(rows), started_at=db.now_iso(), trigger=trigger)
+            self._run_task = None
+            if rows:
+                self._run_task = asyncio.create_task(self._sync_all(settings, rows))
+                self._run_task.add_done_callback(self._run_finished)
+            else:
+                self.state.finished_at = db.now_iso()
+            return self.status()
 
-            todo = []
-            for r in rows:
-                if self._fresh(r, cooldown) is not None:
-                    self.state.done += 1
-                    self.state.skipped += 1
-                else:
-                    todo.append(r)
+    async def sync_all(self, trigger: str = "manual") -> None:
+        await self.start_sync_all(trigger)
+        task = self._run_task
+        if task is not None:
+            await asyncio.shield(task)
 
-            # Clients of one domain share a queue; a struggling domain can be paused/stopped
-            # without affecting the others.
-            by_domain: dict[str, list[dict]] = {}
-            for r in todo:
-                by_domain.setdefault(domain_of(urlsplit(r["base_url"]).netloc), []).append(r)
-
-            parallel = max(1, min(5, int(settings.get("concurrency") or 2)))
-
-            async def run_domain(domain: str, queue: list[dict]) -> None:
-                fails = 0
-                stopped = False
-                lock = asyncio.Lock()
-
-                async def worker() -> None:
-                    nonlocal fails, stopped
-                    while True:
-                        async with lock:
-                            if not queue:
-                                return
-                            row = queue.pop(0)
-                        if stopped:
-                            # last_sync_at is left alone: no attempt was made
-                            await adb(db.execute,
-                                      "UPDATE app.clients SET last_status = 'error', last_error = %s WHERE id = %s",
-                                      ("Сайт Оптимайзера перегружен — обновление отложено до следующего запуска",
-                                       row["id"]))
-                            self.state.done += 1
-                            self.state.failed += 1
-                            continue
-                        try:
-                            result = await self.sync_client(row["id"], respect_cooldown=False)
-                        except Exception as exc:  # noqa: BLE001 - e.g. the client was deleted meanwhile
-                            log.warning("sync %s skipped: %s", row["id"], exc)
-                            result = {"ok": False, "busy": False}
-                        self.state.done += 1
-                        self.state.requests = self.throttle.requests_sent - requests_before
-                        if result["ok"]:
-                            fails = 0
-                            continue
-                        self.state.failed += 1
-                        if not result.get("busy"):
-                            continue
-                        fails += 1
-                        if fails >= DOMAIN_FAILS_TO_STOP:
-                            stopped = True
-                            self.state.note = f"{domain}: сервер не справляется — остальные клиенты пропущены"
-                            log.warning(self.state.note)
-                        elif fails >= DOMAIN_FAILS_TO_PAUSE:
-                            self.state.note = f"{domain}: сервер отвечает ошибками — пауза {DOMAIN_PAUSE_SECONDS} с"
-                            log.warning(self.state.note)
-                            self.throttle.cool_down(domain, DOMAIN_PAUSE_SECONDS)
-
-                await asyncio.gather(*(worker() for _ in range(parallel)))
-
-            try:
-                await asyncio.gather(*(run_domain(d, q) for d, q in by_domain.items()))
-            finally:
-                self.state.requests = self.throttle.requests_sent - requests_before
+    def _run_finished(self, task: asyncio.Task) -> None:
+        if task.cancelled():
+            return
+        error = task.exception()
+        if error is not None:
+            log.error("collection failed", exc_info=(type(error), error, error.__traceback__))
+            if task is self._run_task:
+                self.state.failed += self.state.total - self.state.done
+                self.state.done = self.state.total
                 self.state.running = False
                 self.state.finished_at = db.now_iso()
-                try:
-                    removed = await adb(db.prune_snapshots, int(settings.get("snapshot_retention_days") or 7))
-                    if removed:
-                        log.info("pruned %s old snapshots", removed)
-                except Exception:  # noqa: BLE001
-                    log.exception("snapshot pruning failed")
+                self.state.note = "Не удалось завершить обновление. Попробуйте ещё раз."
+
+    async def _sync_all(self, settings: dict, rows: list[dict]) -> None:
+        cooldown = int(settings.get("cooldown_min") or 0)
+        requests_before = self.throttle.requests_sent
+
+        todo = []
+        for r in rows:
+            if self._fresh(r, cooldown) is not None:
+                self.state.done += 1
+                self.state.skipped += 1
+            else:
+                todo.append(r)
+
+        # Clients of one domain share a queue; a struggling domain can be paused/stopped
+        # without affecting the others.
+        by_domain: dict[str, list[dict]] = {}
+        for r in todo:
+            by_domain.setdefault(domain_of(urlsplit(r["base_url"]).netloc), []).append(r)
+
+        parallel = max(1, min(5, len(todo)))
+
+        async def run_domain(domain: str, queue: list[dict]) -> None:
+            fails = 0
+            stopped = False
+            lock = asyncio.Lock()
+
+            async def worker() -> None:
+                nonlocal fails, stopped
+                while True:
+                    async with lock:
+                        if not queue:
+                            return
+                        row = queue.pop(0)
+                    if stopped:
+                        # last_sync_at is left alone: no attempt was made
+                        await adb(db.execute,
+                                  "UPDATE app.clients SET last_status = 'error', last_error = %s WHERE id = %s",
+                                  ("Сайт Оптимайзера перегружен — обновление отложено до следующего запуска",
+                                   row["id"]))
+                        self.state.done += 1
+                        self.state.failed += 1
+                        continue
+                    try:
+                        result = await self.sync_client(row["id"], respect_cooldown=False, settings=settings)
+                    except Exception as exc:  # noqa: BLE001 - e.g. the client was deleted meanwhile
+                        log.warning("sync %s skipped: %s", row["id"], exc)
+                        result = {"ok": False, "busy": False}
+                    self.state.done += 1
+                    self.state.requests = self.throttle.requests_sent - requests_before
+                    if result["ok"]:
+                        fails = 0
+                        continue
+                    self.state.failed += 1
+                    if not result.get("busy"):
+                        continue
+                    fails += 1
+                    if fails >= DOMAIN_FAILS_TO_STOP:
+                        stopped = True
+                        self.state.note = f"{domain}: сервер не справляется — остальные клиенты пропущены"
+                        log.warning(self.state.note)
+                    elif fails >= DOMAIN_FAILS_TO_PAUSE:
+                        self.state.note = f"{domain}: сервер отвечает ошибками — пауза {DOMAIN_PAUSE_SECONDS} с"
+                        log.warning(self.state.note)
+                        self.throttle.cool_down(domain, DOMAIN_PAUSE_SECONDS)
+
+            await asyncio.gather(*(worker() for _ in range(parallel)))
+
+        try:
+            await asyncio.gather(*(run_domain(d, q) for d, q in by_domain.items()))
+        finally:
+            self.state.requests = self.throttle.requests_sent - requests_before
+            self.state.running = False
+            self.state.finished_at = db.now_iso()
+            try:
+                removed = await adb(db.prune_snapshots, int(settings.get("snapshot_retention_days") or 7))
+                if removed:
+                    log.info("pruned %s old snapshots", removed)
+            except Exception:  # noqa: BLE001
+                log.exception("snapshot pruning failed")
 
 
 collector = Collector()

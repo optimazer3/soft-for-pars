@@ -169,7 +169,7 @@ export async function render(root) {
       const descending = sort.dir < 0;
       return html`<th scope="col" class="sortable ${active ? `sorted ${descending ? "desc" : ""}` : ""}" data-sort="${key}"
         ${active ? html`aria-sort="${descending ? "descending" : "ascending"}"` : ""}>
-        <button type="button" class="column-label" title="${title}" aria-label="${title}"><span>${label}</span><small>${subtitle}</small><span class="arrow" aria-hidden="true">▲</span></button>
+        <button type="button" class="column-label" title="${title}" aria-label="${title}"><span>${label}</span>${subtitle ? html`<small>${subtitle}</small>` : ""}<span class="arrow" aria-hidden="true">▲</span></button>
       </th>`;
     };
     return html`<div class="table-wrap" role="region" aria-label="Таблица показателей" tabindex="0"><table class="grid kpi-table">

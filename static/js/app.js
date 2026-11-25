@@ -172,6 +172,7 @@ async function pollSync(announce = false) {
 syncBtn.addEventListener("click", async () => {
   if (syncBtn.disabled) return;
   syncBtn.disabled = true;
+  syncLabel.textContent = "Запускаю…";
   try {
     const st = await api.syncAll();
     if (!st.total && !st.running) {

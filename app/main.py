@@ -303,9 +303,7 @@ async def sync_client(client_id: int):
 async def sync_all(request: Request):
     if not collector.state.running:
         await asyncio.to_thread(audit, request, "sync_all")
-        asyncio.create_task(collector.sync_all(trigger="manual"))
-        await asyncio.sleep(0)
-    return collector.status()
+    return await collector.start_sync_all(trigger="manual")
 
 
 @app.get("/api/sync/status")
