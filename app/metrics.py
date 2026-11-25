@@ -29,6 +29,7 @@ class MetricOverrides(BaseModel):
     previous_activity_hours: Number | None = None
     tasks_done: Count | None = None
     tasks_total: Count | None = None
+    task_recordings: Count | None = None
     previous_tasks_done: Count | None = None
     previous_tasks_total: Count | None = None
     badges_issued: Count | None = None
@@ -52,6 +53,7 @@ METRIC_PATHS = {
     "previous_activity_hours": ("extras", "activity", "prev_hours"),
     "tasks_done": ("extras", "tasks", "done"),
     "tasks_total": ("extras", "tasks", "total"),
+    "task_recordings": ("extras", "tasks", "recordings"),
     "previous_tasks_done": ("extras", "tasks_prev", "done"),
     "previous_tasks_total": ("extras", "tasks_prev", "total"),
     "badges_issued": ("extras", "badges", "issued"),
@@ -111,7 +113,12 @@ def display_snapshot(snapshot: dict | None, signals: dict | None, override: dict
         result.update(period=day.strftime("%Y-%m"), kpi=deepcopy(archive.get("kpi") or {}),
                       progress=deepcopy(archive.get("progress")), branches=branches,
                       branches_count=len(branches), reconstructed=True)
-    extras = result["extras"] = {**deepcopy(archived_extras), **report_extras(result.get("extras"))}
+    recorded_extras = report_extras(result.get("extras"))
+    extras = result["extras"] = {**deepcopy(archived_extras), **recorded_extras}
+    if archived_extras.get("tasks") and recorded_extras.get("tasks"):
+        extras["tasks"] = {**deepcopy(archived_extras["tasks"]), **recorded_extras["tasks"]}
+        if recorded_extras["tasks"].get("recordings") is None:
+            extras["tasks"]["recordings"] = archived_extras["tasks"].get("recordings")
     if result["day"] != day:
         extras.pop("tasks_created", None)
         extras.pop("analysis_tasks", None)

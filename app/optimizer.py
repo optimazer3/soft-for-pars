@@ -220,6 +220,35 @@ class OptimizerClient:
             "total": int(p.get("total_tasks") or 0),
         }
 
+    async def task_recordings(self, data: dict, as_of: date | None = None) -> int | None:
+        """Count development tasks with an uploaded meeting recording, once per task."""
+        tasks = {task["id"]: task for day in data["days"] for task in day["tasks"]
+                 if task.get("task_category", "development") != "organizational"}
+        count = 0
+        for task_id in tasks:
+            resp = await self._request("GET", f"/api/tasks/weekly/{quote(task_id, safe='')}/recording")
+            if resp.status_code == 404:
+                continue
+            if resp.status_code >= 400:
+                raise OptimizerError(f"Не удалось проверить записи задач (HTTP {resp.status_code})")
+            try:
+                recording = resp.json()
+            except ValueError:
+                raise OptimizerError("Не удалось прочитать наличие записи задачи") from None
+            if recording is None:
+                continue
+            if not isinstance(recording, dict) or not recording.get("status"):
+                raise OptimizerError("Неожиданный ответ при проверке записи задачи")
+            if as_of is not None:
+                created_at = recording.get("created_at")
+                if not created_at:
+                    return None
+                uploaded = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+                if uploaded.astimezone().date() > as_of:
+                    continue
+            count += 1
+        return count
+
     async def daily_tasks(self, at: datetime, weeks: list[dict | None]) -> dict:
         pending = await self._optional(self._get_json("/api/tasks/pending"))
         if not isinstance(pending, list) or not all(isinstance(week, dict) for week in weeks):
@@ -275,9 +304,12 @@ class OptimizerClient:
             for offset in (-7, 0, 7)
         ]
         daily = await self._optional(self.daily_tasks(at, [prev_tasks, tasks, next_tasks]))
+        current_tasks = await self._optional(self.task_progress(tasks))
+        if current_tasks is not None:
+            current_tasks["recordings"] = await self._optional(self.task_recordings(tasks))
         return {
             "activity": await self._optional(self.activity()),
-            "tasks": await self._optional(self.task_progress(tasks)),
+            "tasks": current_tasks,
             "tasks_prev": await self._optional(self.task_progress(prev_tasks)),
             "badges": await self._optional(self.badges()),
             **(daily or {}),

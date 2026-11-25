@@ -46,10 +46,15 @@ function ratioTile(label, x, i, { status = "accent", foot = "", prev } = {}) {
   if (!x) return empty(label, i);
   return html`<div class="tile ${status}" style="--i:${i}">
     <div class="tile-label">${label}</div>
-    <div class="tile-value">${x.done == null ? "—" : count(x.done, "count", prev)}<span class="of"> / ${formatValue(x.total, "count")}</span></div>
+    <div class="tile-value">${x.done == null ? "—" : count(x.done, "count", prev)}<span class="of"> / ${formatValue(x.total, "count")}</span>${recordingCount(x)}</div>
     <div class="tile-foot"><span>${foot}</span>${x.done != null && x.total ? html`<span class="tile-exec">${formatValue(Math.round(pct(x.done, x.total)), "percent")}</span>` : ""}</div>
     <div class="meter"><i style="--w:${clamp(pct(x.done, x.total))}%"></i></div>
   </div>`;
+}
+
+function recordingCount(tasks) {
+  if (!Object.hasOwn(tasks, "recordings")) return "";
+  return html` <span class="recording-count" title="Задач развития с загруженной записью встречи">(${formatValue(tasks.recordings, "count")})</span>`;
 }
 
 function countTile(label, value, i) {
@@ -117,7 +122,7 @@ export function summaryTiles(s, prev, start = 0) {
     kpiTile("Заказы ВТЛ", s.kpi?.vtl_orders_count, "count", i++, prev?.kpi?.vtl_orders_count?.current),
     activityTile(x.activity, i++, px.activity ? px.activity.prev_hours ?? px.activity.hours : undefined),
     ratioTile("Задачи прошлой недели", x.tasks_prev, i++, { status: tasksStatus(x.tasks_prev), foot: weekLabel(x.tasks_prev), prev: px.tasks_prev?.done }),
-    ratioTile("Задачи этой недели", x.tasks, i++, { foot: weekLabel(x.tasks), prev: px.tasks?.done }),
+    ratioTile("Задачи этой недели (наличие записей)", x.tasks && { ...x.tasks, recordings: x.tasks.recordings ?? null }, i++, { foot: weekLabel(x.tasks), prev: px.tasks?.done }),
     ratioTile("Аудиобейджи", x.badges && { done: x.badges.issued, total: x.badges.total }, i++, { foot: "выдано", prev: px.badges?.issued }),
     countTile("Задач поставлено за день", x.tasks_created, i++),
     ratioTile("Сигналы · разобрано / всего", x.signals, i++, { foot: signalsCaption(x.signals) }),
@@ -134,9 +139,9 @@ export const snapshotDate = (s) => s?.fetched_at ? fmtDay(s.day) : "";
 export const kpiDate = (s) => fmtDay(s?.source_updated_at);
 
 // ---------- table cells ----------
-export function ratioCell(x, status = "") {
+export function ratioCell(x, status = "", recordings = false) {
   if (!x) return html`<span class="cell-kpi"><span class="v muted">—</span></span>`;
-  return html`<span class="cell-kpi"><span class="v">${status ? html`<span class="dot ${status}"></span>` : ""}${formatValue(x.done, "count")} / ${formatValue(x.total, "count")}</span>
+  return html`<span class="cell-kpi"><span class="v">${status ? html`<span class="dot ${status}"></span>` : ""}<span>${formatValue(x.done, "count")} / ${formatValue(x.total, "count")}${recordings ? recordingCount({ recordings: x.recordings ?? null }) : ""}</span></span>
     <span class="p">${x.done != null && x.total ? formatValue(Math.round(pct(x.done, x.total)), "percent") : "—"}</span></span>`;
 }
 

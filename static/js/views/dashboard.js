@@ -44,14 +44,14 @@ const sep = html`<span class="sep">·</span>`;
 
 const columns = [
   { key: "name", label: "Клиент" },
-  { key: "_exec", label: "План продаж", width: 95 },
-  { key: "_forecast", label: "Прогноз", width: 98 },
-  { key: "sales_amount", label: "Сумма заказов", width: 130 },
-  { key: "vtl_orders_count", label: "Заказы ВТЛ", width: 83 },
+  { key: "_exec", label: "План продаж", width: 93 },
+  { key: "_forecast", label: "Прогноз", width: 96 },
+  { key: "sales_amount", label: "Сумма заказов", width: 128 },
+  { key: "vtl_orders_count", label: "Заказы ВТЛ", width: 81 },
   { key: "_activity", label: "Активность", width: 94 },
-  { key: "_tasks_prev", label: "Задачи · прош.", title: "Задачи прошлой недели", width: 107 },
-  { key: "_tasks", label: "Задачи · тек.", title: "Задачи этой недели", width: 92 },
-  { key: "_created", label: "Задач за день", title: "Задач поставлено за день", width: 95 },
+  { key: "_tasks_prev", label: "Задачи · прош.", title: "Задачи прошлой недели", width: 103 },
+  { key: "_tasks", label: "Задачи · тек.", subtitle: "(наличие записей)", title: "Задачи этой недели (наличие записей)", width: 112 },
+  { key: "_created", label: "Задач за день", title: "Задач поставлено за день", width: 92 },
   { key: "_signals", label: "Сигналы", title: "Сигналы · разобрано / всего", width: 85 },
   { key: "_analysis", label: "Задачи из анализа", title: "Задачи из анализа филиалов", width: 123 },
   { key: "_badges", label: "Бейджи", width: 61 },
@@ -164,12 +164,12 @@ export async function render(root) {
     if (mode === "cards") {
       return html`<div class="panels stagger">${list.map((c, i) => panel(c, i, prev[c.id], !day || day === data.today))}</div>`;
     }
-    const th = ({ key, label, title = label }) => {
+    const th = ({ key, label, subtitle = "", title = label }) => {
       const active = sort.key === key;
       const descending = sort.dir < 0;
       return html`<th scope="col" class="sortable ${active ? `sorted ${descending ? "desc" : ""}` : ""}" data-sort="${key}"
         ${active ? html`aria-sort="${descending ? "descending" : "ascending"}"` : ""}>
-        <button type="button" class="column-label" title="${title}" aria-label="${title}">${label}<span class="arrow" aria-hidden="true">▲</span></button>
+        <button type="button" class="column-label" title="${title}" aria-label="${title}"><span>${label}</span><small>${subtitle}</small><span class="arrow" aria-hidden="true">▲</span></button>
       </th>`;
     };
     return html`<div class="table-wrap" role="region" aria-label="Таблица показателей" tabindex="0"><table class="grid kpi-table">
@@ -191,7 +191,7 @@ export async function render(root) {
         ${["sales_amount", "vtl_orders_count"].map((k) => html`<td class="num">${cellKpi(k, c.snapshot?.kpi[k])}</td>`)}
         <td class="num">${hoursCell(c.snapshot?.extras?.activity)}</td>
         <td class="num">${ratioCell(c.snapshot?.extras?.tasks_prev, tasksStatus(c.snapshot?.extras?.tasks_prev))}</td>
-        <td class="num">${ratioCell(c.snapshot?.extras?.tasks)}</td>
+        <td class="num">${ratioCell(c.snapshot?.extras?.tasks, "", true)}</td>
         <td class="num">${formatValue(c.snapshot?.extras?.tasks_created, "count")}</td>
         <td class="num">${signalsCell(c.snapshot?.extras?.signals)}</td>
         <td class="num">${formatValue(c.snapshot?.extras?.analysis_tasks, "count")}</td>

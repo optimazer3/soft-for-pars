@@ -17,6 +17,7 @@ const groups = [
     ["previous_activity_hours", "Активность за прошлую неделю, ч", true],
     ["tasks_done", "Выполнено за эту неделю"],
     ["tasks_total", "Всего за эту неделю"],
+    ["task_recordings", "Задач с записью за эту неделю"],
     ["previous_tasks_done", "Выполнено за прошлую неделю"],
     ["previous_tasks_total", "Всего за прошлую неделю"],
     ["tasks_created", "Поставлено задач за день"],

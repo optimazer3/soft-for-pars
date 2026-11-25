@@ -127,7 +127,8 @@ async def collect_history(client: OptimizerClient, at: datetime, today: date, *,
     if has_mixed_activity(recorded_extras):
         available.discard("activity")
     extras = {}
-    if not (DAILY_TASKS | set(WEEKLY_TASKS)) <= available:
+    missing_recordings = (recorded_extras.get("tasks") or {}).get("recordings") is None
+    if not (DAILY_TASKS | set(WEEKLY_TASKS)) <= available or missing_recordings:
         monday = day - timedelta(days=day.weekday())
         weeks = [await client._optional(client.tasks_week(monday + timedelta(days=offset))) for offset in (-7, 0)]
         if not DAILY_TASKS <= available:
@@ -136,6 +137,10 @@ async def collect_history(client: OptimizerClient, at: datetime, today: date, *,
         for source, key in zip(weeks, WEEKLY_TASKS):
             if key not in available and source is not None:
                 extras[key] = await client._optional(historical_week(source, at))
+        if missing_recordings and weeks[1] is not None:
+            extras.setdefault("tasks", {}).update(recordings=await client._optional(
+                client.task_recordings(weeks[1], as_of=day)
+            ))
     if "activity" not in available:
         extras["activity"] = await client._optional(historical_activity(client, day, today))
     if "badges" not in available:
