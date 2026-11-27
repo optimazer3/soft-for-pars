@@ -457,12 +457,12 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 .project-actions .icon-btn svg { width: 14px; height: 14px; }
 .detail-link {
   display: inline-block; max-width: 100%; padding: 0; border: 0; border-radius: 4px;
-  color: inherit; background: none; font: inherit; cursor: pointer; text-align: inherit;
+  color: inherit; background: none; cursor: pointer; text-align: inherit;
 }
-.detail-link:is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.detail-link:is(:hover, :focus-visible) { color: var(--accent); }
 .detail-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .grid.kpi-table .detail-link { display: block; width: 100%; text-align: center; }
-.tile .detail-link { display: block; font-size: var(--tile-value-size, 24px); font-weight: 650; }
+.tile .detail-link { display: block; }
 .grid.kpi-table .plan-cell { min-width: 0; }
 .grid.kpi-table .mini-track { width: 68px; max-width: 100%; }
 .grid.kpi-table td:first-child, .grid.kpi-table th:first-child { padding-left: 16px; }
@@ -737,7 +737,7 @@ body.auth-locked .topbar, body.auth-locked .view { display: none; }
 .admin-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .tile-value.small { font-size: 19px; margin-top: 12px; }
 .tile .link { color: var(--accent); }
-.tile .link:hover { text-decoration: underline; }
+.tile .link:hover { color: var(--accent-hover); }
 .live-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 10px; vertical-align: 4px; background: var(--text-3); opacity: .5; }
 .live-dot.on { background: var(--good); opacity: 1; animation: live 2s var(--ease) infinite; }
 @keyframes live { 0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, .55); } 100% { box-shadow: 0 0 0 9px rgba(52, 211, 153, 0); } }

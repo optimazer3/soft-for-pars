@@ -6,7 +6,7 @@ import {
   relSpan, segmented, STATUS_TEXT, syncErrorToast, toast, withBusy,
 } from "../ui.js";
 import { planCell } from "../plan.js";
-import { hoursCell, kpiDate, ratioCell, signalsCell, summaryGrid, tasksStatus } from "../summary.js";
+import { countCell, hoursCell, kpiDate, ratioCell, signalsCell, summaryGrid, tasksStatus } from "../summary.js";
 import { editMetrics } from "../metric-editor.js";
 import { reportDay, selectReportDay } from "../report-date.js";
 import { closeReportDetails, detailLink, openReportDetails, repositionReportDetails } from "../report-details.js";
@@ -187,9 +187,9 @@ export async function render(root) {
         <td class="num">${hoursCell(c.snapshot?.extras?.activity)}</td>
         <td class="num">${detailLink("tasks_prev", ratioCell(c.snapshot?.extras?.tasks_prev, tasksStatus(c.snapshot?.extras?.tasks_prev)), c.snapshot?.extras?.tasks_prev?.counts)}</td>
         <td class="num">${detailLink("tasks", ratioCell(c.snapshot?.extras?.tasks, "", true), c.snapshot?.extras?.tasks?.counts)}</td>
-        <td class="num">${detailLink("daily_tasks_detail", formatValue(c.snapshot?.extras?.tasks_created, "count"), c.snapshot?.extras?.daily_tasks_detail?.counts)}</td>
+        <td class="num">${detailLink("daily_tasks_detail", countCell(c.snapshot?.extras?.tasks_created), c.snapshot?.extras?.daily_tasks_detail?.counts)}</td>
         <td class="num">${detailLink("signals", signalsCell(c.snapshot?.extras?.signals))}</td>
-        <td class="num">${formatValue(c.snapshot?.extras?.analysis_tasks, "count")}</td>
+        <td class="num">${countCell(c.snapshot?.extras?.analysis_tasks)}</td>
         <td class="num">${ratioCell(c.snapshot?.extras?.badges && { done: c.snapshot.extras.badges.issued, total: c.snapshot.extras.badges.total })}</td>
         <td class="num cell-muted">${kpiDate(c.snapshot) || "—"}</td>
         <td><div class="row-actions">

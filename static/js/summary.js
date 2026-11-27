@@ -144,6 +144,10 @@ export const snapshotDate = (s) => s?.fetched_at ? fmtDay(s.day) : "";
 export const kpiDate = (s) => fmtDay(s?.source_updated_at);
 
 // ---------- table cells ----------
+export function countCell(value) {
+  return html`<span class="cell-kpi"><span class="v">${formatValue(value, "count")}</span></span>`;
+}
+
 export function ratioCell(x, status = "", recordings = false) {
   if (!x) return html`<span class="cell-kpi"><span class="v muted">—</span></span>`;
   return html`<span class="cell-kpi"><span class="v">${status ? html`<span class="dot ${status}"></span>` : ""}<span>${formatValue(x.done, "count")} / ${formatValue(x.total, "count")}${recordings ? recordingCount({ recordings: x.recordings ?? null }) : ""}</span></span>
