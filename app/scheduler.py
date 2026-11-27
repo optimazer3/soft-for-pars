@@ -1,4 +1,4 @@
-"""Runs the collection at the configured times of day (local time of the computer).
+"""Runs the collection at the configured times in Samara.
 
 If the computer was asleep or the app was closed at a scheduled time, the missed
 run happens as soon as the app is running again.
@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 
 from . import db
 from .collector import collector
+from .local_time import SAMARA, timestamp
 
 log = logging.getLogger("scheduler")
 TICK_SECONDS = 20
@@ -29,6 +30,7 @@ def _parse_times(times: list[str]) -> list[tuple[int, int]]:
 
 
 def latest_due_slot(times: list[str], now: datetime) -> datetime | None:
+    now = now.astimezone(SAMARA)
     slots = _parse_times(times)
     if not slots:
         return None
@@ -42,6 +44,7 @@ def latest_due_slot(times: list[str], now: datetime) -> datetime | None:
 
 
 def next_slot(times: list[str], now: datetime) -> datetime | None:
+    now = now.astimezone(SAMARA)
     slots = _parse_times(times)
     for day_offset in (0, 1):
         day = (now + timedelta(days=day_offset)).date()
@@ -52,19 +55,38 @@ def next_slot(times: list[str], now: datetime) -> datetime | None:
     return None
 
 
+async def scheduler_tick(pending: dict) -> None:
+    if pending:
+        await asyncio.to_thread(db.set_settings, pending)
+        pending.clear()
+    settings = await asyncio.to_thread(db.get_settings)
+    if not settings.get("schedule_enabled"):
+        return
+    due = latest_due_slot(settings.get("schedule_times", []), db.now())
+    checkpoints = [timestamp(settings[key]) for key in ("last_scheduled_run", "schedule_changed_at")
+                   if settings.get(key)]
+    if not due or any(due <= checkpoint for checkpoint in checkpoints):
+        return
+
+    state = await collector.run_scheduled()
+    if state is None:
+        return
+    slot = due.isoformat(timespec="seconds")
+    result = {key: state[key] for key in ("total", "done", "failed", "skipped", "started_at", "finished_at")}
+    updated = result["done"] - result["failed"] - result["skipped"]
+    log.info("scheduled run for slot %s finished: updated=%s/%s, failed=%s, skipped=%s",
+             slot, updated, result["total"], result["failed"], result["skipped"])
+    pending.update(last_scheduled_run=slot, last_scheduled_result={**result, "updated": updated, "slot": slot})
+    await asyncio.to_thread(db.set_settings, pending)
+    pending.clear()
+
+
 async def scheduler_loop() -> None:
+    pending = {}
     while True:
         try:
-            s = await asyncio.to_thread(db.get_settings)
-            if s.get("schedule_enabled"):
-                now = datetime.now().astimezone()
-                due = latest_due_slot(s.get("schedule_times", []), now)
-                last = s.get("last_scheduled_run")
-                last_dt = datetime.fromisoformat(last) if last else None
-                if due and (last_dt is None or last_dt < due) and not collector.state.running:
-                    log.info("scheduled run for slot %s", due.isoformat())
-                    await asyncio.to_thread(db.set_settings, {"last_scheduled_run": now.isoformat(timespec="seconds")})
-                    await collector.sync_all(trigger="schedule")
+            await scheduler_tick(pending)
         except Exception:  # noqa: BLE001 - the loop must never die
             log.exception("scheduler tick failed")
         await asyncio.sleep(TICK_SECONDS)
+

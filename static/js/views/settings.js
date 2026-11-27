@@ -1,9 +1,10 @@
 // Settings: schedule, pacing of requests, history, sign-in.
 import { api } from "../api.js";
-import { fmtTime, html, icon, mount, plural, toast, withBusy } from "../ui.js";
+import { calendarDay, fmtTime, html, icon, localDate, localDateTime, mount, plural, toast, withBusy } from "../ui.js";
 
 export async function render(root) {
   const s = await api.settings();
+  const firstTime = s.first_schedule_time || "07:00";
   let times = [...s.schedule_times];
 
   mount(root, html`
@@ -20,12 +21,13 @@ export async function render(root) {
             <label class="switch"><input type="checkbox" id="enabled" aria-label="Автоматическое обновление" ${s.schedule_enabled ? "checked" : ""}><span></span></label>
           </div>
           <div class="setting-row block">
-            <div class="t">Время обновления</div>
+            <div class="t">Время обновления по Самаре (UTC+4)</div>
             <div class="times" id="times"></div>
             <div class="add-time">
-              <input type="time" id="new-time" value="12:00" aria-label="Новое время">
+              <input type="time" id="new-time" value="12:00" min="${firstTime}" aria-label="Новое время">
               <button class="btn btn-sm" id="add" type="button">${icon("plus")} Добавить</button>
             </div>
+            <div class="d" id="last-scheduled"></div>
           </div>
         </div>
 
@@ -64,18 +66,23 @@ export async function render(root) {
 
   const $ = (q) => root.querySelector(q);
   const drawTimes = () => {
-    mount($("#times"), times.length
-      ? html`${times.map((t) => html`<span class="time-chip">${t}<button type="button" data-t="${t}" title="Убрать" aria-label="Убрать ${t}">${icon("x")}</button></span>`)}`
-      : html`<span class="times-empty">Время не задано — автоматическое обновление не запускается</span>`);
+    mount($("#times"), html`${times.map((t) => html`<span class="time-chip">${t}${t === firstTime ? ""
+      : html`<button type="button" data-t="${t}" title="Убрать" aria-label="Убрать ${t}">${icon("x")}</button>`}</span>`)}`);
   };
   const drawNext = (iso) => {
     if (!iso) { $("#next").textContent = "Автоматическое обновление выключено"; return; }
     const d = new Date(iso);
-    const today = new Date().toDateString() === d.toDateString();
-    $("#next").textContent = `Следующее обновление — ${today ? "сегодня" : d.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })} в ${fmtTime(d)}`;
+    const today = calendarDay() === calendarDay(d);
+    $("#next").textContent = `Следующее обновление — ${today ? "сегодня" : localDate(d, { day: "numeric", month: "long" })} в ${fmtTime(d)} по Самаре`;
+  };
+  const drawLast = (run) => {
+    $("#last-scheduled").textContent = run
+      ? `Последний автосбор ${localDateTime(new Date(run.slot), { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })} · обновлено ${run.updated} из ${run.total} · ошибок ${run.failed}`
+      : "Результат появится после первого автосбора";
   };
   drawTimes();
   drawNext(s.schedule_enabled ? s.next_run : null);
+  drawLast(s.last_scheduled_result);
 
   $("#times").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-t]");
@@ -85,7 +92,7 @@ export async function render(root) {
   });
   $("#add").addEventListener("click", () => {
     const v = $("#new-time").value;
-    if (!v) return;
+    if (!v || !$("#new-time").reportValidity()) return;
     if (times.includes(v)) { toast("info", "Это время уже добавлено"); return; }
     times = [...times, v].sort();
     drawTimes();
@@ -120,11 +127,19 @@ export async function render(root) {
       times = res.schedule_times;
       drawTimes();
       drawNext(res.schedule_enabled ? res.next_run : null);
+      drawLast(res.last_scheduled_result);
       window.dispatchEvent(new Event("settings:changed"));
       toast("success", "Настройки сохранены");
     } catch (err) {
       toast("error", "Не удалось сохранить", err.message);
     }
   }));
+  const onSyncDone = () => api.settings().then((data) => {
+    if (!root.isConnected) return;
+    drawNext(data.next_run);
+    drawLast(data.last_scheduled_result);
+  }).catch(() => {});
+  window.addEventListener("sync:done", onSyncDone);
+  return () => window.removeEventListener("sync:done", onSyncDone);
 }
 

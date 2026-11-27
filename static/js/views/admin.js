@@ -1,7 +1,7 @@
 // Admin panel: overview, users (passwords, access), sign-in log, sessions.
 import { admin, api } from "../api.js";
 import {
-  avatar, confirmModal, duration, fmtTime, formModal, html, icon, mount, plural, relSpan,
+  avatar, confirmModal, duration, fmtTime, formModal, html, icon, localDate, localDateTime, mount, plural, relSpan,
   refreshRelTimes, segmented, shortUA, toast, withBusy,
 } from "../ui.js";
 import { formatValue } from "../metrics.js";
@@ -34,7 +34,7 @@ const END_REASON = {
 
 const FIELD = { name: "название", base_url: "сайт", login: "логин", enabled: "автообновление", notes: "заметка", password: "пароль" };
 
-const fmtDateTime = (iso) => new Date(iso).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtDateTime = (iso) => localDateTime(new Date(iso), { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const mb = (bytes) => `${(bytes / 1024 / 1024).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} МБ`;
 const rolePill = (role) => (role === "admin" ? html`<span class="pill admin">${icon("shield")}Админ</span>` : html`<span class="pill never">Пользователь</span>`);
 
@@ -137,12 +137,12 @@ async function renderOverview(el, ctx) {
         <h3 class="card-title">Посещения за 14 дней</h3>
         <div class="bars" role="img" aria-label="Количество входов на сайт по дням">
           ${o.days.map((d, i) => {
-            const day = new Date(`${d.day}T00:00:00`);
+            const day = new Date(`${d.day}T00:00:00Z`);
             const today = i === o.days.length - 1;
-            return html`<div class="bar-col ${today ? "today" : ""}" title="${day.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}: ${plural(d.visits, "посещение", "посещения", "посещений")}, ${plural(d.people, "человек", "человека", "человек")}">
+            return html`<div class="bar-col ${today ? "today" : ""}" title="${localDate(day, { day: "numeric", month: "long" })}: ${plural(d.visits, "посещение", "посещения", "посещений")}, ${plural(d.people, "человек", "человека", "человек")}">
               <span class="bar-val">${d.visits || ""}</span>
               <i style="--h:${(d.visits / maxVisits) * 100}%;--i:${i}"></i>
-              <span class="bar-x">${day.getDate()}</span></div>`;
+              <span class="bar-x">${day.getUTCDate()}</span></div>`;
           })}
         </div>
       </section>
@@ -177,7 +177,7 @@ async function renderUsers(el, ctx) {
         const self = u.login.toLowerCase() === me;
         return html`<tr style="--i:${i}" data-id="${u.id}" class="${u.disabled ? "is-disabled" : ""}">
           <td><div class="client-cell">${avatar(u.login)}<span><div class="name">${u.login}${self ? html` <span class="you">это вы</span>` : ""}</div>
-            <div class="sub">создан ${new Date(u.created_at).toLocaleDateString("ru-RU")}</div></span></div></td>
+            <div class="sub">создан ${localDate(new Date(u.created_at))}</div></span></div></td>
           <td>${rolePill(u.role)}</td>
           <td>${u.disabled ? html`<span class="pill error">Отключён</span>`
             : u.online ? html`<span class="status-line"><span class="dot ok"></span>на сайте</span>`

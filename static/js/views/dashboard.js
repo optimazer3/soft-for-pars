@@ -9,6 +9,7 @@ import { planCell } from "../plan.js";
 import { hoursCell, kpiDate, ratioCell, signalsCell, summaryGrid, tasksStatus } from "../summary.js";
 import { editMetrics } from "../metric-editor.js";
 import { reportDay, selectReportDay } from "../report-date.js";
+import { detailLink, openReportDetails } from "../report-details.js";
 
 /** One KPI tile. `prev` = previous value for the count-up animation. */
 export function tile(key, m, i = 0, prev) {
@@ -184,16 +185,19 @@ export async function render(root) {
               : c.snapshot ? html`<span title="Есть показатели">Есть данные</span>`
               : html`<span title="${day ? "Нет данных за дату" : "Нет данных"}">Нет данных</span>`}
           </div></span></a>
-          <button class="icon-btn" data-act="metrics" title="Изменить показатели" aria-label="Изменить показатели">${icon("edit")}</button>
+          <div class="project-actions">
+            ${/^https?:\/\//i.test(c.base_url) ? html`<a class="icon-btn" href="${c.base_url}" target="_blank" rel="noopener noreferrer" title="Открыть Оптимайзер" aria-label="Открыть Оптимайзер — ${c.name}">${icon("external")}</a>` : ""}
+            <button class="icon-btn" data-act="metrics" title="Изменить показатели" aria-label="Изменить показатели">${icon("edit")}</button>
+          </div>
         </div></td>
         <td class="num">${planCell(c.snapshot?.progress, "exec")}</td>
         <td class="num">${planCell(c.snapshot?.progress, "forecast")}</td>
         ${["sales_amount", "vtl_orders_count"].map((k) => html`<td class="num">${cellKpi(k, c.snapshot?.kpi[k])}</td>`)}
         <td class="num">${hoursCell(c.snapshot?.extras?.activity)}</td>
-        <td class="num">${ratioCell(c.snapshot?.extras?.tasks_prev, tasksStatus(c.snapshot?.extras?.tasks_prev))}</td>
-        <td class="num">${ratioCell(c.snapshot?.extras?.tasks, "", true)}</td>
-        <td class="num">${formatValue(c.snapshot?.extras?.tasks_created, "count")}</td>
-        <td class="num">${signalsCell(c.snapshot?.extras?.signals)}</td>
+        <td class="num">${detailLink("tasks_prev", ratioCell(c.snapshot?.extras?.tasks_prev, tasksStatus(c.snapshot?.extras?.tasks_prev)), c.snapshot?.extras?.tasks_prev?.counts)}</td>
+        <td class="num">${detailLink("tasks", ratioCell(c.snapshot?.extras?.tasks, "", true), c.snapshot?.extras?.tasks?.counts)}</td>
+        <td class="num">${detailLink("daily_tasks_detail", formatValue(c.snapshot?.extras?.tasks_created, "count"), c.snapshot?.extras?.daily_tasks_detail?.counts)}</td>
+        <td class="num">${detailLink("signals", signalsCell(c.snapshot?.extras?.signals))}</td>
         <td class="num">${formatValue(c.snapshot?.extras?.analysis_tasks, "count")}</td>
         <td class="num">${ratioCell(c.snapshot?.extras?.badges && { done: c.snapshot.extras.badges.issued, total: c.snapshot.extras.badges.total })}</td>
         <td class="num cell-muted">${kpiDate(c.snapshot) || "—"}</td>
@@ -267,6 +271,11 @@ export async function render(root) {
     if (btn.dataset.act === "metrics") {
       const result = await editMetrics(client, client.snapshot, day || data.today);
       if (result?.changed) await refresh(true);
+      return;
+    }
+    if (btn.dataset.act !== "sync") {
+      const detailDay = btn.dataset.act === "signals" ? day || client.snapshot?.extras?.signals?.day || data.today : day;
+      await openReportDetails(client, btn.dataset.act, detailDay);
       return;
     }
     await withBusy(btn, async () => {

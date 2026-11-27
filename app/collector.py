@@ -13,13 +13,14 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime
+from datetime import date
 from urllib.parse import urlsplit
 
 import httpx
 
 from . import db
 from .history import collect_history, historical_activity
+from .local_time import timestamp
 from .metrics import needs_report
 from .optimizer import OptimizerClient, OptimizerError, ServerBusyError, has_mixed_activity
 from .throttle import Throttle, ThrottleConfig, domain_of
@@ -97,6 +98,15 @@ class Collector:
     def _client(self, base_url: str, login: str, password: str) -> OptimizerClient:
         return OptimizerClient(base_url, login, password, self.http, self.throttle)
 
+    async def report_client(self, client_id: int) -> OptimizerClient:
+        row = await adb(db.query_one, "SELECT * FROM app.clients WHERE id = %s", (client_id,))
+        if not row or not row.get("password"):
+            raise OptimizerError("Укажите пароль клиента")
+        await self._apply_settings()
+        client = self._client(row["base_url"], row["login"], row["password"])
+        await client.login()
+        return client
+
     async def test_connection(self, base_url: str, login: str, password: str) -> dict:
         await self._apply_settings()
         client = self._client(base_url, login, password)
@@ -165,10 +175,7 @@ class Collector:
         """Minutes since the last successful collection if it is within the cooldown."""
         if not cooldown_min or row["last_status"] != "ok" or not row["last_sync_at"]:
             return None
-        last = row["last_sync_at"]
-        if isinstance(last, str):
-            last = datetime.fromisoformat(last)
-        ago = (datetime.now().astimezone() - last).total_seconds() / 60
+        ago = (db.now() - timestamp(row["last_sync_at"])).total_seconds() / 60
         return ago if ago < cooldown_min else None
 
     async def sync_client(self, client_id: int, respect_cooldown: bool = True, *,
@@ -194,8 +201,8 @@ class Collector:
                 raise CooldownError(f"Данные обновлялись {round(ago)} мин назад. Повторно — через {wait} мин "
                                     f"(защита от лишней нагрузки на сайт)")
             self.state.active.append(client_id)
-            await adb(db.execute, "UPDATE app.clients SET last_status = 'running' WHERE id = %s", (client_id,))
             try:
+                await adb(db.execute, "UPDATE app.clients SET last_status = 'running' WHERE id = %s", (client_id,))
                 if not row.get("password"):
                     raise OptimizerError("Не задан пароль клиента — укажите его в редактировании клиента")
                 client = self._client(row["base_url"], row["login"], row["password"])
@@ -220,18 +227,31 @@ class Collector:
     async def start_sync_all(self, trigger: str = "manual") -> dict:
         """Return the new run's initialized progress, or the active run's progress."""
         async with self._run_lock:
-            if self._run_task is not None and not self._run_task.done():
-                return self.status()
-            settings = await self._apply_settings()
-            rows = await adb(db.query, "SELECT * FROM app.clients WHERE enabled ORDER BY name")
-            self.state = SyncState(running=bool(rows), total=len(rows), started_at=db.now_iso(), trigger=trigger)
-            self._run_task = None
-            if rows:
-                self._run_task = asyncio.create_task(self._sync_all(settings, rows))
-                self._run_task.add_done_callback(self._run_finished)
-            else:
-                self.state.finished_at = db.now_iso()
+            if self._run_task is None or self._run_task.done():
+                await self._start_run(trigger)
             return self.status()
+
+    async def _start_run(self, trigger: str) -> None:
+        settings = await self._apply_settings()
+        rows = await adb(db.query, "SELECT * FROM app.clients WHERE enabled ORDER BY name")
+        self.state = SyncState(running=bool(rows), total=len(rows), started_at=db.now_iso(), trigger=trigger)
+        self._run_task = None
+        if rows:
+            self._run_task = asyncio.create_task(self._sync_all(settings, rows))
+            self._run_task.add_done_callback(self._run_finished)
+        else:
+            self.state.finished_at = db.now_iso()
+
+    async def run_scheduled(self) -> dict | None:
+        async with self._run_lock:
+            if self._run_task is not None and not self._run_task.done():
+                return None
+            await self._start_run("schedule")
+            state, task = self.state, self._run_task
+        log.info("scheduled collection started: clients=%s, started_at=%s", state.total, state.started_at)
+        if task is not None:
+            await asyncio.shield(task)
+        return asdict(state)
 
     async def sync_all(self, trigger: str = "manual") -> None:
         await self.start_sync_all(trigger)
@@ -253,7 +273,7 @@ class Collector:
                 self.state.note = "Не удалось завершить обновление. Попробуйте ещё раз."
 
     async def _sync_all(self, settings: dict, rows: list[dict]) -> None:
-        cooldown = int(settings.get("cooldown_min") or 0)
+        cooldown = int(settings.get("cooldown_min") or 0) if self.state.trigger != "schedule" else 0
         requests_before = self.throttle.requests_sent
 
         todo = []
@@ -286,10 +306,13 @@ class Collector:
                         row = queue.pop(0)
                     if stopped:
                         # last_sync_at is left alone: no attempt was made
-                        await adb(db.execute,
-                                  "UPDATE app.clients SET last_status = 'error', last_error = %s WHERE id = %s",
-                                  ("Сайт Оптимайзера перегружен — обновление отложено до следующего запуска",
-                                   row["id"]))
+                        try:
+                            await adb(db.execute,
+                                      "UPDATE app.clients SET last_status = 'error', last_error = %s WHERE id = %s",
+                                      ("Сайт Оптимайзера перегружен — обновление отложено до следующего запуска",
+                                       row["id"]))
+                        except Exception:
+                            log.exception("failed to record skipped client %s", row["id"])
                         self.state.done += 1
                         self.state.failed += 1
                         continue

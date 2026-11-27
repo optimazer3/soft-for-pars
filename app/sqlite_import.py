@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
 from . import db
 from .crypto import decrypt
+from .local_time import migrated_schedule
 
 
 def _ts(v):
@@ -47,9 +48,9 @@ def import_sqlite(path: str) -> None:
     if "snapshots" in tables:
         retention = int(db.get_settings().get("snapshot_retention_days") or 7)
         snapshots = [dict(r) for r in src.execute(
-            "SELECT * FROM snapshots s WHERE s.day >= date('now', ?) "
+            "SELECT * FROM snapshots s WHERE s.day >= ? "
             "OR s.fetched_at = (SELECT MAX(fetched_at) FROM snapshots n WHERE n.client_id = s.client_id)",
-            (f"-{retention} days",),
+            ((db.now().date() - timedelta(days=retention)).isoformat(),),
         )]
 
     added = {"clients": 0, "snapshots": 0, "settings": 0}
@@ -87,12 +88,16 @@ def import_sqlite(path: str) -> None:
             added["snapshots"] += cur.rowcount
 
         for r in settings:
+            value = json.loads(r["value"])
+            if r["key"] == "schedule_times":
+                value = migrated_schedule(value or [])
             cur = c.execute(
                 "INSERT INTO app.settings(key, value) VALUES(%s, %s) ON CONFLICT (key) DO NOTHING",
-                (r["key"], Jsonb(json.loads(r["value"]))),
+                (r["key"], Jsonb(value)),
             )
             added["settings"] += cur.rowcount
 
     print(f"  Перенесено: клиентов {added['clients']} из {len(clients)}, "
           f"снимков {added['snapshots']} из {len(snapshots)}, настроек {added['settings']} из {len(settings)}.")
     print("  Старый файл не тронут. Когда убедитесь, что всё на месте, его можно удалить.")
+

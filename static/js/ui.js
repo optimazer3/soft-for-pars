@@ -74,34 +74,43 @@ export function hue(name) {
 export const avatar = (name) => html`<span class="avatar" style="--h:${hue(name)}">${initials(name)}</span>`;
 export const hostOf = (url) => { try { return new URL(url).host; } catch { return url; } };
 
+export const APP_TIME_ZONE = "Europe/Samara";
+const dayFormatter = new Intl.DateTimeFormat("sv-SE", { timeZone: APP_TIME_ZONE });
+export const calendarDay = (d = new Date()) => dayFormatter.format(d);
+export const localDate = (d, options) => d.toLocaleDateString("ru-RU", { ...options, timeZone: APP_TIME_ZONE });
+export const localDateTime = (d, options) => d.toLocaleString("ru-RU", { ...options, timeZone: APP_TIME_ZONE });
+
 export function relTime(iso, compact = false) {
   if (!iso) return "никогда";
   const d = new Date(iso);
   const s = (Date.now() - d.getTime()) / 1000;
   if (s < 45) return compact ? "сейчас" : "только что";
   if (s < 3600) return compact ? `${Math.round(s / 60)} мин` : `${Math.round(s / 60)} мин назад`;
-  if (compact) {
-    const now = new Date();
-    return now.toDateString() === d.toDateString() ? fmtTime(d)
-      : d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
-  }
-  if (s < 86400 && new Date().getDate() === d.getDate()) return `сегодня в ${fmtTime(d)}`;
-  if (s < 172800) return `вчера в ${fmtTime(d)}`;
-  return d.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const day = calendarDay(d);
+  const today = day === calendarDay();
+  if (compact) return today ? fmtTime(d) : localDate(d, { day: "2-digit", month: "2-digit" });
+  if (today) return `сегодня в ${fmtTime(d)}`;
+  if (day === calendarDay(new Date(Date.now() - 86400000))) return `вчера в ${fmtTime(d)}`;
+  return localDateTime(d, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 /** Relative time that can be refreshed in place (see refreshRelTimes). */
 export const relSpan = (iso, compact = false) => html`<span data-rel="${iso || ""}"
-  ${compact ? html`data-rel-compact` : ""} title="${iso ? new Date(iso).toLocaleString("ru-RU") : ""}">${relTime(iso, compact)}</span>`;
+  ${compact ? html`data-rel-compact` : ""} title="${iso ? localDateTime(new Date(iso)) + " (Самара)" : ""}">${relTime(iso, compact)}</span>`;
 export function refreshRelTimes(root) {
   root.querySelectorAll("[data-rel]").forEach((el) => {
     el.textContent = relTime(el.dataset.rel, el.hasAttribute("data-rel-compact"));
   });
 }
-export const fmtTime = (d) => d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+export const fmtTime = (d) => d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: APP_TIME_ZONE });
 
 /** "2026-11-07" -> "07.11.2026" without time-zone shifts. */
 export function fmtDay(iso) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+  let day = iso;
+  if (/T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(iso || "")) {
+    const instant = new Date(iso);
+    if (!Number.isNaN(instant.getTime())) day = calendarDay(instant);
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day || "");
   return m ? `${m[3]}.${m[2]}.${m[1]}` : "";
 }
 

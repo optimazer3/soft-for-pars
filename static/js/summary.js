@@ -2,6 +2,7 @@
 import { formatValue, metricStatus } from "./metrics.js";
 import { fmtDay, html } from "./ui.js";
 import { forecastDelta, forecastStatus } from "./plan.js";
+import { detailLink } from "./report-details.js";
 
 const clamp = (v) => Math.max(0, Math.min(100, Number(v) || 0));
 const pct = (done, total) => (total ? (done / total) * 100 : 0);
@@ -12,11 +13,11 @@ export function weekLabel(t) {
   if (t?.label) return t.label.replace(/\s*\d{4}\s*$/, "").replace(/\s*-\s*/, "–");
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t?.week_start || "");
   if (!m) return "";
-  const start = new Date(+m[1], +m[2] - 1, +m[3]);
-  const end = new Date(start); end.setDate(start.getDate() + 6);
-  return start.getMonth() === end.getMonth()
-    ? `${start.getDate()}–${end.getDate()} ${MONTHS_GEN[end.getMonth()]}`
-    : `${start.getDate()} ${MONTHS_GEN[start.getMonth()]} – ${end.getDate()} ${MONTHS_GEN[end.getMonth()]}`;
+  const start = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  const end = new Date(start); end.setUTCDate(start.getUTCDate() + 6);
+  return start.getUTCMonth() === end.getUTCMonth()
+    ? `${start.getUTCDate()}–${end.getUTCDate()} ${MONTHS_GEN[end.getUTCMonth()]}`
+    : `${start.getUTCDate()} ${MONTHS_GEN[start.getUTCMonth()]} – ${end.getUTCDate()} ${MONTHS_GEN[end.getUTCMonth()]}`;
 }
 
 /** Share of finished tasks of a closed week: good / so-so / poor. */
@@ -42,13 +43,14 @@ function kpiTile(label, m, kind, i, prev) {
   </div>`;
 }
 
-function ratioTile(label, x, i, { status = "accent", foot = "", prev } = {}) {
-  if (!x) return empty(label, i);
+function ratioTile(label, x, i, { status = "accent", foot = "", prev, detail } = {}) {
+  if (!x && !detail) return empty(label, i);
+  const value = x ? html`${count(x.done, "count", prev)}<span class="of"> / ${formatValue(x.total, "count")}</span>${recordingCount(x)}` : "—";
   return html`<div class="tile ${status}" style="--i:${i}">
     <div class="tile-label">${label}</div>
-    <div class="tile-value">${x.done == null ? "—" : count(x.done, "count", prev)}<span class="of"> / ${formatValue(x.total, "count")}</span>${recordingCount(x)}</div>
-    <div class="tile-foot"><span>${foot}</span>${x.done != null && x.total ? html`<span class="tile-exec">${formatValue(Math.round(pct(x.done, x.total)), "percent")}</span>` : ""}</div>
-    <div class="meter"><i style="--w:${clamp(pct(x.done, x.total))}%"></i></div>
+    ${detail ? detailLink(detail, value, x?.counts, "tile-value") : html`<div class="tile-value">${value}</div>`}
+    <div class="tile-foot"><span>${foot}</span>${x?.done != null && x.total ? html`<span class="tile-exec">${formatValue(Math.round(pct(x.done, x.total)), "percent")}</span>` : ""}</div>
+    <div class="meter"><i style="--w:${clamp(pct(x?.done, x?.total))}%"></i></div>
   </div>`;
 }
 
@@ -57,10 +59,11 @@ function recordingCount(tasks) {
   return html` <span class="recording-count" title="Задач развития с загруженной записью встречи">(${formatValue(tasks.recordings, "count")})</span>`;
 }
 
-function countTile(label, value, i) {
-  if (value == null) return empty(label, i);
+function countTile(label, value, i, detail, counts) {
+  if (value == null && !detail) return empty(label, i);
+  const formatted = formatValue(value, "count");
   return html`<div class="tile accent" style="--i:${i}"><div class="tile-label">${label}</div>
-    <div class="tile-value">${formatValue(value, "count")}</div></div>`;
+    ${detail ? detailLink(detail, formatted, counts, "tile-value") : html`<div class="tile-value">${formatted}</div>`}</div>`;
 }
 
 export function signalsCaption(signals) {
@@ -113,7 +116,7 @@ function planBlock(p, prev) {
 }
 
 /** Tiles without the plan block (client page shows the plan as a banner). */
-export function summaryTiles(s, prev, start = 0) {
+export function summaryTiles(s, prev, start = 0, details = false) {
   const x = s.extras || {};
   const px = prev?.extras || {};
   let i = start;
@@ -121,18 +124,20 @@ export function summaryTiles(s, prev, start = 0) {
     kpiTile("Итого сумма заказов", s.kpi?.sales_amount, "money", i++, prev?.kpi?.sales_amount?.current),
     kpiTile("Заказы ВТЛ", s.kpi?.vtl_orders_count, "count", i++, prev?.kpi?.vtl_orders_count?.current),
     activityTile(x.activity, i++, px.activity ? px.activity.prev_hours ?? px.activity.hours : undefined),
-    ratioTile("Задачи прошлой недели", x.tasks_prev, i++, { status: tasksStatus(x.tasks_prev), foot: weekLabel(x.tasks_prev), prev: px.tasks_prev?.done }),
-    ratioTile("Задачи этой недели (наличие записей)", x.tasks && { ...x.tasks, recordings: x.tasks.recordings ?? null }, i++, { foot: weekLabel(x.tasks), prev: px.tasks?.done }),
+    ratioTile("Задачи прошлой недели", x.tasks_prev, i++, { status: tasksStatus(x.tasks_prev), foot: weekLabel(x.tasks_prev),
+      prev: px.tasks_prev?.done, detail: details && "tasks_prev" }),
+    ratioTile("Задачи этой недели (наличие записей)", x.tasks && { ...x.tasks, recordings: x.tasks.recordings ?? null }, i++,
+      { foot: weekLabel(x.tasks), prev: px.tasks?.done, detail: details && "tasks" }),
     ratioTile("Аудиобейджи", x.badges && { done: x.badges.issued, total: x.badges.total }, i++, { foot: "выдано", prev: px.badges?.issued }),
-    countTile("Задач поставлено за день", x.tasks_created, i++),
-    ratioTile("Сигналы · разобрано / всего", x.signals, i++, { foot: signalsCaption(x.signals) }),
+    countTile("Задач поставлено за день", x.tasks_created, i++, details && "daily_tasks_detail", x.daily_tasks_detail?.counts),
+    ratioTile("Сигналы · разобрано / всего", x.signals, i++, { foot: signalsCaption(x.signals), detail: details && "signals" }),
     countTile("Задачи из анализа филиалов", x.analysis_tasks, i++),
   ];
 }
 
 /** Dashboard card body: plan block and project figures. */
 export function summaryGrid(s, prev) {
-  return html`<div class="summary stagger">${planBlock(s.progress, prev?.progress)}${summaryTiles(s, prev, 1)}</div>`;
+  return html`<div class="summary stagger">${planBlock(s.progress, prev?.progress)}${summaryTiles(s, prev, 1, true)}</div>`;
 }
 
 export const snapshotDate = (s) => s?.fetched_at ? fmtDay(s.day) : "";

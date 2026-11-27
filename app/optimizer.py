@@ -22,6 +22,8 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
+from .local_time import SAMARA, TIMEZONE, day_of, now
+from .tasks import ANALYSIS_SOURCES, breakdown, comparison, week_tasks, weekly_breakdown
 from .throttle import Throttle
 
 API_PREFIX = "/summary_api"
@@ -152,7 +154,7 @@ class OptimizerClient:
     async def default_period(self) -> str:
         data = await self._get_json("/api/default-period")
         period = data.get("period") if isinstance(data, dict) else None
-        return period or datetime.now().strftime("%Y-%m")
+        return period or now().strftime("%Y-%m")
 
     async def branches(self) -> list[dict]:
         data = await self._get_json("/api/branches")
@@ -194,7 +196,7 @@ class OptimizerClient:
 
     async def activity(self) -> dict | None:
         """Hours in the system ("Мониторинг активности"): previous and current week, whole team."""
-        data = await self._get_json("/api/activity/weekly", params={"weeks": "2", "granularity": "week"})
+        data = await self._get_json("/api/activity/weekly", params={"weeks": "2", "granularity": "week", "tz": TIMEZONE})
         weeks = data["period"]["weeks"]
         totals = team_activity_minutes(data["rows"], len(weeks))
         return {
@@ -210,60 +212,53 @@ class OptimizerClient:
 
     @staticmethod
     async def task_progress(data: dict | None) -> dict | None:
-        if data is None:
-            return None
-        p = data.get("progress") or {}
-        return {
-            "week_start": data.get("week_start"),
-            "label": data.get("week_label"),
-            "done": int(p.get("completed_tasks") or 0),
-            "total": int(p.get("total_tasks") or 0),
-        }
+        return weekly_breakdown(data) if data is not None else None
+
+    async def recording_present(self, task_id: str, as_of: date | None = None) -> bool | None:
+        resp = await self._request("GET", f"/api/tasks/weekly/{quote(task_id, safe='')}/recording")
+        if resp.status_code == 404:
+            return False
+        if resp.status_code >= 400:
+            raise OptimizerError(f"Не удалось проверить запись задачи (HTTP {resp.status_code})")
+        recording = resp.json()
+        if recording is None:
+            return False
+        if not isinstance(recording, dict) or not recording.get("status"):
+            raise OptimizerError("Неожиданный ответ при проверке записи задачи")
+        if as_of is None:
+            return True
+        created = recording.get("created_at")
+        return day_of(created) <= as_of if created else None
 
     async def task_recordings(self, data: dict, as_of: date | None = None) -> int | None:
         """Count development tasks with an uploaded meeting recording, once per task."""
-        tasks = {task["id"]: task for day in data["days"] for task in day["tasks"]
-                 if task.get("task_category", "development") != "organizational"}
-        count = 0
-        for task_id in tasks:
-            resp = await self._request("GET", f"/api/tasks/weekly/{quote(task_id, safe='')}/recording")
-            if resp.status_code == 404:
+        states = []
+        for task_id, task in week_tasks(data).items():
+            if task.get("task_category") == "organizational":
                 continue
-            if resp.status_code >= 400:
-                raise OptimizerError(f"Не удалось проверить записи задач (HTTP {resp.status_code})")
-            try:
-                recording = resp.json()
-            except ValueError:
-                raise OptimizerError("Не удалось прочитать наличие записи задачи") from None
-            if recording is None:
-                continue
-            if not isinstance(recording, dict) or not recording.get("status"):
-                raise OptimizerError("Неожиданный ответ при проверке записи задачи")
-            if as_of is not None:
-                created_at = recording.get("created_at")
-                if not created_at:
-                    return None
-                uploaded = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
-                if uploaded.astimezone().date() > as_of:
-                    continue
-            count += 1
-        return count
+            state = await self._optional(self.recording_present(task_id, as_of))
+            task["_recording"] = state
+            states.append(state)
+        return sum(states) if all(state is not None for state in states) else None
+
+    async def task_dynamics(self, employee_id: str, metric: str, assigned_day: str) -> dict | None:
+        data = await self._get_json("/api/tasks/metric-dynamics", {
+            "employee_id": employee_id, "metric": metric, "date": assigned_day,
+        })
+        return comparison(data)
 
     async def daily_tasks(self, at: datetime, weeks: list[dict | None]) -> dict:
         pending = await self._optional(self._get_json("/api/tasks/pending"))
         if not isinstance(pending, list) or not all(isinstance(week, dict) for week in weeks):
             return {}
-        by_id = {task["id"]: task for week in weeks for day in week["days"] for task in day["tasks"]}
-        by_id.update((task["id"], task) for task in pending)
-        created = [
-            task for task in by_id.values()
-            if datetime.fromisoformat(task["created_at"].replace("Z", "+00:00")).astimezone(at.tzinfo).date() == at.date()
-        ]
+        by_id = {task["id"]: task for task in pending}
+        for week in weeks:
+            by_id.update(week_tasks(week))
+        created = [task for task in by_id.values() if day_of(task["created_at"]) == at.astimezone(SAMARA).date()]
         return {
             "tasks_created": len(created),
-            "analysis_tasks": sum(task["source"] in {
-                "analysis_asis", "analysis_edited", "shift_asis", "shift_edited", "trends_asis", "trends_edited",
-            } for task in created),
+            "analysis_tasks": sum(task.get("source") in ANALYSIS_SOURCES for task in created),
+            "daily_tasks_detail": breakdown(created),
         }
 
     async def shift_signals(self, branch_id: str, day: date) -> tuple[str, dict] | None:
@@ -304,9 +299,10 @@ class OptimizerClient:
             for offset in (-7, 0, 7)
         ]
         daily = await self._optional(self.daily_tasks(at, [prev_tasks, tasks, next_tasks]))
+        recordings = await self._optional(self.task_recordings(tasks)) if tasks is not None else None
         current_tasks = await self._optional(self.task_progress(tasks))
         if current_tasks is not None:
-            current_tasks["recordings"] = await self._optional(self.task_recordings(tasks))
+            current_tasks["recordings"] = recordings
         return {
             "activity": await self._optional(self.activity()),
             "tasks": current_tasks,
@@ -320,7 +316,7 @@ class OptimizerClient:
 
         Requests are made one after another (the throttle serialises them per site).
         """
-        at = at or datetime.now().astimezone()
+        at = at.astimezone(SAMARA) if at else now()
         await self.login()
         period = period or await self.default_period()
         branches = await self.branches()

@@ -16,7 +16,7 @@ if [[ ! -f "$APP_DIR/.env" ]]; then
 fi
 
 echo "==> Часовой пояс сервера: Москва (по нему работает расписание)"
-timedatectl set-timezone Europe/Moscow || true
+timedatectl set-timezone Europe/Samara || true
 
 echo "==> Системные пакеты"
 apt-get update -qq
@@ -88,3 +88,4 @@ else
   echo "Программа не запустилась. Посмотрите причину: journalctl -u svodka -n 50"
   exit 1
 fi
+

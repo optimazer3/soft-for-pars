@@ -23,12 +23,14 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
+from .local_time import FIRST_SYNC, TIMEZONE, migrated_schedule, now, timestamp
+
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 SCHEMA_NAME = "app"
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "schedule_enabled": True,
-    "schedule_times": ["09:00", "14:00", "19:00"],
+    "schedule_times": [FIRST_SYNC, "14:00", "19:00"],
     # Load protection (see throttle.py)
     "concurrency": 2,             # requests in flight to the Optimizer domain at once
     "request_interval_ms": 700,   # pause between two requests to the same site
@@ -222,6 +224,24 @@ def init() -> None:
         for sql in MIGRATIONS:
             c.execute(sql)
     migrate_client_passwords()
+    migrate_schedule_timezone()
+
+
+def migrate_schedule_timezone() -> None:
+    """Move the first configured slot to 07:00 once, keeping the other slots."""
+    global _settings_cache
+    with pool().connection() as c, c.transaction():
+        marker = c.execute(
+            "INSERT INTO app.settings(key, value) VALUES ('schedule_timezone', %s) "
+            "ON CONFLICT (key) DO NOTHING RETURNING key", (Jsonb(TIMEZONE),),
+        ).fetchone()
+        if not marker:
+            return
+        row = c.execute("SELECT value FROM app.settings WHERE key = 'schedule_times' FOR UPDATE").fetchone()
+        if row:
+            new_times = migrated_schedule(row["value"] or [])
+            c.execute("UPDATE app.settings SET value = %s WHERE key = 'schedule_times'", (Jsonb(new_times),))
+    _settings_cache = None
 
 
 def migrate_client_passwords() -> None:
@@ -259,10 +279,6 @@ def close() -> None:
         if _pool is not None:
             _pool.close()
             _pool = None
-
-
-def now() -> datetime:
-    return datetime.now().astimezone()
 
 
 def now_iso() -> str:
@@ -335,7 +351,7 @@ def save_snapshot(client_id: int, period: str, source_updated_at: str | None,
                   extras: dict | None = None, started_at: datetime | None = None,
                   signals: dict | None = None) -> None:
     fetched_at = now()
-    day = (started_at or fetched_at).date()
+    day = timestamp(started_at or fetched_at).date()
 
     def save(conn):
         conn.execute(
@@ -439,21 +455,22 @@ def prune_logs(days: int = 90) -> None:
 def prune_snapshots(retention_days: int) -> int:
     """Delete snapshots older than N days, always keeping each client's newest one."""
     retention = max(1, int(retention_days))
+    cutoff = now().date()
     execute(
         """
         DELETE FROM app.daily_signals s
-        WHERE s.day < current_date - %s::int
+        WHERE s.day < %s::date - %s::int
           AND EXISTS (SELECT 1 FROM app.daily_signals n WHERE n.client_id = s.client_id AND n.day > s.day)
         """,
-        (retention,),
+        (cutoff, retention),
     )
     return execute(
         """
         DELETE FROM app.snapshots s
-        WHERE s.day < current_date - %s::int
+        WHERE s.day < %s::date - %s::int
           AND EXISTS (SELECT 1 FROM app.snapshots n
                       WHERE n.client_id = s.client_id AND n.fetched_at > s.fetched_at)
         """,
-        (retention,),
+        (cutoff, retention),
     )
 

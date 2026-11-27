@@ -18,7 +18,9 @@ load_env()
 
 from . import auth, db  # noqa: E402
 from .collector import CooldownError, collector
-from .metrics import MetricOverrides, display_snapshot, needs_report
+from .details import TASK_DETAILS, signal_details, task_details
+from .local_time import FIRST_SYNC
+from .metrics import MetricOverrides, display_snapshot, needs_report, summary_snapshot
 from .optimizer import OptimizerError, normalize_base_url
 from .scheduler import next_slot, scheduler_loop
 
@@ -196,8 +198,11 @@ class SettingsIn(BaseModel):
                 parsed = datetime.strptime(t.strip(), "%H:%M")
             except ValueError:
                 raise ValueError(f"Неверное время: {t}") from None
-            out.append(parsed.strftime("%H:%M"))
-        return sorted(set(out))
+            time = parsed.strftime("%H:%M")
+            if time < FIRST_SYNC:
+                raise ValueError(f"Первое обновление в {FIRST_SYNC} по Самаре")
+            out.append(time)
+        return sorted({FIRST_SYNC, *out})
 
 
 # ---------- helpers ----------
@@ -323,7 +328,8 @@ def dashboard(day: date | None = None):
         r["client_id"]: r for r in db.query(
             """
             SELECT DISTINCT ON (s.client_id)
-                   s.client_id, s.day, s.period, s.fetched_at, s.source_updated_at, s.progress, s.extras,
+                   s.client_id, s.day, s.period, s.fetched_at, s.source_updated_at, s.progress,
+                   s.extras #- '{tasks,items}' #- '{tasks_prev,items}' #- '{daily_tasks_detail,items}' AS extras,
                    jsonb_array_length(s.branches) AS branches_count,
                    (SELECT coalesce(jsonb_object_agg(k, s.kpi -> k), '{}'::jsonb)
                       FROM unnest(%s::text[]) AS k WHERE s.kpi ? k) AS kpi
@@ -353,12 +359,12 @@ def dashboard(day: date | None = None):
         snapshot = snaps.get(c["id"])
         signal = signals.get(c["id"])
         archive = archives.get(c["id"])
-        item["snapshot"] = display_snapshot(snapshot, signal, overrides.get(c["id"]), selected, archive)
+        item["snapshot"] = summary_snapshot(display_snapshot(snapshot, signal, overrides.get(c["id"]), selected, archive))
         item["signals_complete"] = db.signals_complete(signal)
         item["needs_report"] = bool(day and needs_report(snapshot, signal, archive))
         out.append(item)
     s = db.get_settings()
-    nxt = next_slot(s["schedule_times"], datetime.now().astimezone()) if s["schedule_enabled"] else None
+    nxt = next_slot(s["schedule_times"], db.now()) if s["schedule_enabled"] else None
     return {
         "clients": out,
         "key_metrics": KEY_METRICS,
@@ -370,6 +376,11 @@ def dashboard(day: date | None = None):
 
 @app.get("/api/clients/{client_id}/snapshot")
 def client_snapshot(client_id: int, day: date | None = None):
+    data = project_report(client_id, day)
+    return {**data, "snapshot": summary_snapshot(data["snapshot"])}
+
+
+def project_report(client_id: int, day: date | None) -> dict:
     client = get_client_or_404(client_id)
     today = db.now().date()
     selected = day or today
@@ -382,6 +393,37 @@ def client_snapshot(client_id: int, day: date | None = None):
     return {"client": client, "snapshot": snapshot, "key_metrics": KEY_METRICS, "today": today,
             "signals_complete": db.signals_complete(signal),
             "needs_report": bool(day and needs_report(recorded, signal, archive))}
+
+
+@app.get("/api/clients/{client_id}/task-details/{kind}")
+async def project_task_details(client_id: int, kind: str, day: date | None = None):
+    if kind not in TASK_DETAILS:
+        raise HTTPException(404, "Неизвестный показатель задач")
+    if day and day > db.now().date():
+        raise HTTPException(422, "Выберите сегодняшнюю или прошедшую дату")
+    report = await asyncio.to_thread(project_report, client_id, day)
+    snapshot = report["snapshot"] or {}
+    selected = day or (snapshot.get("day") if kind != "daily_tasks_detail" else None) or report["today"]
+    return await task_details(client_id, kind, selected, report["today"], snapshot.get("extras") or {})
+
+
+def signal_report(client_id: int, day: date) -> tuple[list[dict] | None, dict | None]:
+    get_client_or_404(client_id)
+    signal = db.latest_signals(client_id, day, True)
+    snapshot = db.latest_snapshot(client_id, day)
+    archive = db.historical_report(client_id, day) or {}
+    for data, key in ((snapshot, "branches"), (archive, "branch_roster"), (archive, "branches")):
+        if data and data.get(key) is not None:
+            return data[key], signal
+    return (db.latest_snapshot(client_id) or {}).get("branches"), signal
+
+
+@app.get("/api/clients/{client_id}/signal-details/{day}")
+async def project_signal_details(client_id: int, day: date):
+    if day > db.now().date():
+        raise HTTPException(422, "Выберите сегодняшнюю или прошедшую дату")
+    branches, signal = await asyncio.to_thread(signal_report, client_id, day)
+    return await signal_details(client_id, day, branches, signal)
 
 
 @app.post("/api/clients/{client_id}/report/{day}")
@@ -429,14 +471,18 @@ PUBLIC_SETTINGS = ("schedule_enabled", "schedule_times", "concurrency", "request
 @app.get("/api/settings")
 def get_settings():
     s = db.get_settings()
-    nxt = next_slot(s["schedule_times"], datetime.now().astimezone()) if s["schedule_enabled"] else None
-    return {**{k: s[k] for k in PUBLIC_SETTINGS}, "next_run": nxt.isoformat(timespec="minutes") if nxt else None}
+    nxt = next_slot(s["schedule_times"], db.now()) if s["schedule_enabled"] else None
+    return {**{k: s[k] for k in PUBLIC_SETTINGS}, "next_run": nxt.isoformat(timespec="minutes") if nxt else None,
+            "last_scheduled_result": s.get("last_scheduled_result"), "first_schedule_time": FIRST_SYNC}
 
 
 @app.put("/api/settings")
 def put_settings(body: SettingsIn, request: Request):
-    # last_scheduled_run = now: slots that already passed today are not treated as "missed".
-    db.set_settings({**body.model_dump(), "last_scheduled_run": db.now_iso()})
+    values = body.model_dump()
+    previous = db.get_settings()
+    if any(previous[key] != values[key] for key in ("schedule_enabled", "schedule_times")):
+        values["schedule_changed_at"] = db.now_iso()
+    db.set_settings(values)
     db.prune_snapshots(body.snapshot_retention_days)
     audit(request, "settings_changed")
     return get_settings()

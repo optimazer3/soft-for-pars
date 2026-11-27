@@ -3,7 +3,9 @@
 from calendar import monthrange
 from datetime import date, datetime, timedelta
 
+from .local_time import TIMEZONE, day_of
 from .optimizer import OptimizerClient, has_mixed_activity, team_activity_minutes
+from .tasks import weekly_breakdown
 
 ORDER_METRICS = ("sales_amount", "vtl_orders_count")
 DAILY_TASKS = {"tasks_created", "analysis_tasks"}
@@ -14,11 +16,6 @@ def orders_missing(snapshot: dict) -> bool:
     return not snapshot.get("progress") or any(
         ((snapshot.get("kpi") or {}).get(key) or {}).get("current") is None for key in ORDER_METRICS
     )
-
-
-def local_day(value: str, at: datetime) -> date:
-    timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    return timestamp.astimezone(at.tzinfo).date() if timestamp.tzinfo else timestamp.date()
 
 
 def order_metrics(totals: dict, plans: dict | None) -> dict:
@@ -43,14 +40,7 @@ def progress(day: date, facts: dict, plan: dict | None) -> dict | None:
 
 
 async def historical_week(data: dict, at: datetime) -> dict:
-    tasks = {task["id"]: task for day in data["days"] for task in day["tasks"]
-             if local_day(task["created_at"], at) <= at.date()}
-    status_known = all(task.get("updated_at") and local_day(task["updated_at"], at) <= at.date()
-                       for task in tasks.values())
-    return {
-        "week_start": data["week_start"], "label": data.get("week_label"), "total": len(tasks),
-        "done": sum(task["status"] == "completed" for task in tasks.values()) if status_known else None,
-    }
+    return weekly_breakdown(data, at.date())
 
 
 async def historical_activity(client: OptimizerClient, day: date, today: date) -> dict | None:
@@ -59,7 +49,7 @@ async def historical_activity(client: OptimizerClient, day: date, today: date) -
     days = (today - previous).days + 1
     if days > 90:
         return None
-    data = await client._get_json("/api/activity/weekly", {"granularity": "day", "days": max(14, days)})
+    data = await client._get_json("/api/activity/weekly", {"granularity": "day", "days": max(14, days), "tz": TIMEZONE})
     dates = data["period"]["weeks"]
     minutes = team_activity_minutes(data["rows"], len(dates))
     totals = {date.fromisoformat(key): value for key, value in zip(dates, minutes)}
@@ -78,8 +68,8 @@ async def historical_activity(client: OptimizerClient, day: date, today: date) -
 async def historical_badges(client: OptimizerClient, at: datetime) -> dict | None:
     day = at.date()
     badges = await client._get_json("/api/badges", {"include_inactive": "true"})
-    inventory = [badge for badge in badges["badges"] if local_day(badge["created_at"], at) <= day]
-    if any(badge.get("updated_at") and local_day(badge["updated_at"], at) > day for badge in inventory):
+    inventory = [badge for badge in badges["badges"] if day_of(badge["created_at"]) <= day]
+    if any(badge.get("updated_at") and day_of(badge["updated_at"]) > day for badge in inventory):
         return None
     active = {badge["id"] for badge in inventory if badge["is_active"]}
     assignments = await client._get_json("/api/badge-assignments", {"date_to": day.isoformat()})
@@ -146,4 +136,5 @@ async def collect_history(client: OptimizerClient, at: datetime, today: date, *,
     if "badges" not in available:
         extras["badges"] = await client._optional(historical_badges(client, at))
     orders = await client._optional(historical_orders(client, day, branches)) if orders_missing(recorded) else None
-    return {**(orders or {}), "extras": extras, "full": snapshot is None, "activity_scope": "team"}, signals
+    return {**(orders or {}), "extras": extras, "branch_roster": branches,
+            "full": snapshot is None, "activity_scope": "team"}, signals

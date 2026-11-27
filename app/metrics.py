@@ -115,12 +115,15 @@ def display_snapshot(snapshot: dict | None, signals: dict | None, override: dict
                       branches_count=len(branches), reconstructed=True)
     recorded_extras = report_extras(result.get("extras"))
     extras = result["extras"] = {**deepcopy(archived_extras), **recorded_extras}
+    for key in WEEKLY_TASKS:
+        if archived_extras.get(key) and recorded_extras.get(key):
+            extras[key] = {**deepcopy(archived_extras[key]), **recorded_extras[key]}
     if archived_extras.get("tasks") and recorded_extras.get("tasks"):
-        extras["tasks"] = {**deepcopy(archived_extras["tasks"]), **recorded_extras["tasks"]}
         if recorded_extras["tasks"].get("recordings") is None:
             extras["tasks"]["recordings"] = archived_extras["tasks"].get("recordings")
     if result["day"] != day:
         extras.pop("tasks_created", None)
+        extras.pop("daily_tasks_detail", None)
         extras.pop("analysis_tasks", None)
     if signals:
         counts = signals["counts"]
@@ -172,3 +175,12 @@ def display_snapshot(snapshot: dict | None, signals: dict | None, override: dict
                 "neutral" if execution is None else "excellent" if execution >= 100 else "good" if execution >= 90 else "poor"
             )
     return result
+
+
+def summary_snapshot(snapshot: dict | None) -> dict | None:
+    if snapshot:
+        for key in (*WEEKLY_TASKS, "daily_tasks_detail"):
+            section = snapshot["extras"].get(key)
+            if section is not None:
+                section.pop("items", None)
+    return snapshot

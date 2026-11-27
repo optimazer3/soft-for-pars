@@ -1,6 +1,6 @@
 // App shell: hash router, tab indicator, global "refresh all" button, sign-in.
 import { api } from "./api.js";
-import { fmtTime, moveIndicator, plural, toast } from "./ui.js";
+import { calendarDay, fmtTime, moveIndicator, plural, toast } from "./ui.js";
 import * as dashboard from "./views/dashboard.js";
 import * as clients from "./views/clients.js";
 import * as clientForm from "./views/client-form.js";
@@ -196,8 +196,9 @@ async function refreshNextRun() {
     const s = await api.settings();
     if (!s.schedule_enabled || !s.next_run) { nextRunEl.textContent = ""; return; }
     const d = new Date(s.next_run);
-    const today = new Date().toDateString() === d.toDateString();
+    const today = calendarDay() === calendarDay(d);
     nextRunEl.innerHTML = `Обновление ${today ? "в" : "завтра в"} <b>${fmtTime(d)}</b>`;
+    nextRunEl.title = "Время Самары (UTC+4)";
   } catch { nextRunEl.textContent = ""; }
 }
 window.addEventListener("settings:changed", refreshNextRun);

@@ -1,21 +1,19 @@
 """Admin panel API (/api/admin/*, admins only — checked by the middleware in main.py)."""
 from __future__ import annotations
 
-import os
 import secrets
 import string
-from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
 from . import auth, db
 from .collector import collector
+from .local_time import TIMEZONE as APP_TZ
 
 router = APIRouter(prefix="/api/admin")
 
 FREE_TIER_DB_BYTES = 500 * 1024 * 1024  # Supabase free plan
-APP_TZ = os.environ.get("APP_TZ", "Europe/Moscow")  # "today" and daily charts are counted in this zone
 
 
 def _actor(request: Request) -> dict:
@@ -313,4 +311,5 @@ def end_one(sid: str, request: Request):
 
 @router.get("/now")
 def server_time():
-    return {"now": datetime.now().astimezone().isoformat(timespec="seconds")}
+    return {"now": db.now_iso()}
+
