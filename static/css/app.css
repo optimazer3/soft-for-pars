@@ -96,7 +96,7 @@ html[data-theme="light"] {
   scrollbar-color: transparent transparent;
 }
 [data-scrolling],
-:is(.table-wrap, .modal-body, .branch-tabs, .login-screen, textarea):is(:hover, :focus-visible) {
+:is(.table-wrap, .modal-body, .report-popover-body, .branch-tabs, .login-screen, textarea):is(:hover, :focus-visible) {
   scrollbar-color: var(--scroll-thumb) transparent;
 }
 body {
@@ -792,27 +792,34 @@ tr.is-disabled td:not(:last-child):not(:nth-last-child(2)) { opacity: .5; }
 .modal-body .field:last-child { margin-bottom: 8px; }
 .modal-error { max-height: 0; overflow: hidden; color: #fca5a5; font-size: 13px; transition: max-height var(--t-base) var(--ease), margin var(--t-base); }
 .modal-error.show { max-height: 60px; margin: 0 0 14px; }
-.report-dialog {
-  width: min(720px, calc(100% - 32px)); max-width: none; max-height: calc(100dvh - 32px);
-  padding: 0; border: 1px solid var(--line-strong); border-radius: var(--r-lg);
-  color: var(--text); background: var(--surface-2); box-shadow: var(--shadow-pop); overflow: hidden;
+.report-popover {
+  position: fixed; z-index: 180; inset: auto; margin: 0;
+  display: flex; flex-direction: column; width: min(540px, calc(100% - 24px));
+  border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden;
+  color: var(--text); background: var(--surface-2); box-shadow: var(--shadow-pop);
+  --popover-offset: -5px;
+  animation: reportPopoverIn 180ms var(--ease-out) both;
 }
-.report-dialog.signal-dialog { width: min(440px, calc(100% - 32px)); }
-.report-dialog[open] { animation: modalIn var(--t-base) var(--ease-out); }
-.report-dialog::backdrop { background: rgba(5, 6, 9, .62); backdrop-filter: blur(4px); }
-.report-dialog-card { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); }
-.report-dialog header {
+.report-popover[data-position="above"] { --popover-offset: 5px; }
+.report-popover.signal-popover { width: min(362px, calc(100% - 24px)); }
+.report-popover.is-closing { pointer-events: none; animation: reportPopoverOut 140ms var(--ease-in) both; }
+@keyframes reportPopoverIn { from { opacity: 0; transform: translateY(var(--popover-offset)); } }
+@keyframes reportPopoverOut { to { opacity: 0; transform: translateY(var(--popover-offset)); } }
+.report-popover-head {
   display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
-  padding: 16px 20px; border-bottom: 1px solid var(--line-strong);
+  padding: 12px 14px; border-bottom: 1px solid var(--line-strong);
 }
-.report-dialog h3 { margin: 0; font-size: 17px; font-weight: 650; }
+.report-popover-head > div { min-width: 0; overflow-wrap: anywhere; }
+.report-popover-head .icon-btn { flex: 0 0 auto; }
+.report-popover-head h3 { margin: 0; font-size: 15px; font-weight: 650; }
 .report-client, .report-period, .report-note, .report-person small, .task-metric small { color: var(--text-2); }
 .report-client { margin-top: 3px; font-size: 13px; }
-.report-dialog-body { margin: 0; padding: 12px 20px 18px; overflow: auto; overscroll-behavior: contain; }
+.report-popover-body { padding: 10px 14px 14px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .report-period, .report-note { font-size: 13px; }
-.report-period { margin-bottom: 10px; }
+.report-period { margin-bottom: 8px; }
+.report-preview { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; margin-bottom: 6px; }
 .report-results, .report-group, .signal-breakdown {
-  margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+  margin: 6px 0 0; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-sm);
 }
 .report-results > div { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; color: var(--text-2); }
 .report-group h4 { margin: 0 0 4px; font-size: 14px; }
@@ -832,8 +839,8 @@ tr.is-disabled td:not(:last-child):not(:nth-last-child(2)) { opacity: .5; }
 .metric-trend.declined { color: var(--bad); }
 .signal-breakdown li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .signal-breakdown li > span { white-space: nowrap; font-variant-numeric: tabular-nums; }
-@media (max-width: 550px) {
-  .report-dialog header, .report-dialog-body { padding-inline: 12px; }
+@media (max-width: 500px) {
+  .report-popover-head, .report-popover-body { padding-inline: 10px; }
   .report-row { grid-template-columns: minmax(0, 1fr) auto; }
   .task-metric:not(:empty) { grid-row: 2; grid-column: 1 / -1; }
   .task-metric:empty { display: none; }

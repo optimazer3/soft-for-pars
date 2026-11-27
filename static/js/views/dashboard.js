@@ -9,7 +9,7 @@ import { planCell } from "../plan.js";
 import { hoursCell, kpiDate, ratioCell, signalsCell, summaryGrid, tasksStatus } from "../summary.js";
 import { editMetrics } from "../metric-editor.js";
 import { reportDay, selectReportDay } from "../report-date.js";
-import { detailLink, openReportDetails } from "../report-details.js";
+import { closeReportDetails, detailLink, openReportDetails, repositionReportDetails } from "../report-details.js";
 
 /** One KPI tile. `prev` = previous value for the count-up animation. */
 export function tile(key, m, i = 0, prev) {
@@ -241,10 +241,12 @@ export async function render(root) {
       const table = bodyEl.querySelector(".table-wrap");
       if (table) table.scrollLeft = scrollLeft;
     }
+    repositionReportDetails();
   };
 
   input.addEventListener("input", debounce(() => { query = input.value; drawBody(); }, 120));
   segmented(root.querySelector("#mode"), (v) => {
+    closeReportDetails();
     mode = v;
     drawBody();
   });
@@ -274,8 +276,10 @@ export async function render(root) {
       return;
     }
     if (btn.dataset.act !== "sync") {
-      const detailDay = btn.dataset.act === "signals" ? day || client.snapshot?.extras?.signals?.day || data.today : day;
-      await openReportDetails(client, btn.dataset.act, detailDay);
+      const kind = btn.dataset.act;
+      const detailDay = kind === "signals" ? day || client.snapshot?.extras?.signals?.day || data.today : day;
+      openReportDetails(client, kind, detailDay, btn,
+        () => bodyEl.querySelector(`[data-id="${id}"] button[data-act="${kind}"]`), e.detail === 0);
       return;
     }
     await withBusy(btn, async () => {
@@ -298,6 +302,7 @@ export async function render(root) {
   let refreshing = false;
   async function changeDay(newDay) {
     if (newDay === day && !loadingDay) return;
+    closeReportDetails();
     const id = ++requestId;
     reportRequestId++;
     reportStatus.hidden = true;
@@ -383,6 +388,7 @@ export async function render(root) {
         el.replaceWith(next);
         animateCounters(next);
       }
+      repositionReportDetails();
     } catch (err) {
       if (force && root.isConnected) toast("error", "Не удалось обновить таблицу", err.message);
     } finally {
@@ -396,6 +402,7 @@ export async function render(root) {
   document.addEventListener("visibilitychange", onVisible);
   const timer = setInterval(onVisible, 60000); // keeps "обновлено N мин назад" honest
   return () => {
+    closeReportDetails();
     requestId++;
     reportRequestId++;
     window.removeEventListener("sync:progress", onSync);

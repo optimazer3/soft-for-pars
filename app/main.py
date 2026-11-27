@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 from datetime import date, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
@@ -18,7 +19,7 @@ load_env()
 
 from . import auth, db  # noqa: E402
 from .collector import CooldownError, collector
-from .details import TASK_DETAILS, signal_details, task_details
+from .details import TASK_DETAILS, signal_details, task_detail_updates, task_details
 from .local_time import FIRST_SYNC
 from .metrics import MetricOverrides, display_snapshot, needs_report, summary_snapshot
 from .optimizer import OptimizerError, normalize_base_url
@@ -395,27 +396,67 @@ def project_report(client_id: int, day: date | None) -> dict:
             "needs_report": bool(day and needs_report(recorded, signal, archive))}
 
 
+def task_report(client_id: int, day: date | None, today: date) -> dict:
+    selected = day or today
+    row = db.query_one(
+        """
+        SELECT s.day, s.extras, o.metrics, a.data -> 'extras' AS archived_extras
+        FROM app.clients c
+        LEFT JOIN LATERAL (
+            SELECT day, extras FROM app.snapshots
+            WHERE client_id = c.id AND (%(day)s::date IS NULL OR day = %(day)s)
+            ORDER BY day DESC LIMIT 1
+        ) s ON true
+        LEFT JOIN app.metric_overrides o ON o.client_id = c.id AND o.day = %(selected)s
+        LEFT JOIN app.historical_reports a ON a.client_id = c.id AND a.day = %(archive_day)s::date
+        WHERE c.id = %(client_id)s
+        """,
+        {"client_id": client_id, "day": day, "selected": selected, "archive_day": day if day and day < today else None},
+    )
+    if row is None:
+        raise HTTPException(404, "Клиент не найден")
+    recorded = {"day": row["day"], "extras": row["extras"], "kpi": {}} if row["day"] else None
+    return display_snapshot(recorded, None, row["metrics"], selected, {"extras": row["archived_extras"]}) or {}
+
+
 @app.get("/api/clients/{client_id}/task-details/{kind}")
-async def project_task_details(client_id: int, kind: str, day: date | None = None):
+async def project_task_details(client_id: int, kind: str, day: date | None = None, stream: bool = False):
+    today = db.now().date()
     if kind not in TASK_DETAILS:
         raise HTTPException(404, "Неизвестный показатель задач")
-    if day and day > db.now().date():
+    if day and day > today:
         raise HTTPException(422, "Выберите сегодняшнюю или прошедшую дату")
-    report = await asyncio.to_thread(project_report, client_id, day)
-    snapshot = report["snapshot"] or {}
-    selected = day or (snapshot.get("day") if kind != "daily_tasks_detail" else None) or report["today"]
-    return await task_details(client_id, kind, selected, report["today"], snapshot.get("extras") or {})
+    snapshot = await asyncio.to_thread(task_report, client_id, day, today)
+    selected = day or (snapshot.get("day") if kind != "daily_tasks_detail" else None) or today
+    args = (client_id, kind, selected, today, snapshot.get("extras") or {})
+    if not stream:
+        return await task_details(*args)
+
+    async def updates():
+        async for update in task_detail_updates(*args):
+            yield json.dumps(update, ensure_ascii=False, default=str) + "\n"
+        yield '{"complete":true}\n'
+
+    return StreamingResponse(updates(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 def signal_report(client_id: int, day: date) -> tuple[list[dict] | None, dict | None]:
-    get_client_or_404(client_id)
-    signal = db.latest_signals(client_id, day, True)
-    snapshot = db.latest_snapshot(client_id, day)
-    archive = db.historical_report(client_id, day) or {}
-    for data, key in ((snapshot, "branches"), (archive, "branch_roster"), (archive, "branches")):
-        if data and data.get(key) is not None:
-            return data[key], signal
-    return (db.latest_snapshot(client_id) or {}).get("branches"), signal
+    row = db.query_one(
+        """
+        SELECT d.counts, COALESCE(s.branches, a.data -> 'branch_roster', a.data -> 'branches',
+            (SELECT branches FROM app.snapshots WHERE client_id = c.id ORDER BY day DESC LIMIT 1)) AS branches
+        FROM app.clients c
+        LEFT JOIN app.daily_signals d ON d.client_id = c.id AND d.day = %(day)s
+        LEFT JOIN app.snapshots s ON s.client_id = c.id AND s.day = %(day)s
+        LEFT JOIN app.historical_reports a ON a.client_id = c.id AND a.day = %(day)s
+        WHERE c.id = %(client_id)s
+        """,
+        {"client_id": client_id, "day": day},
+    )
+    if row is None:
+        raise HTTPException(404, "Клиент не найден")
+    return row["branches"], {"counts": row["counts"]} if row["counts"] is not None else None
 
 
 @app.get("/api/clients/{client_id}/signal-details/{day}")

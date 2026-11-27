@@ -8,6 +8,7 @@ import * as clientDetail from "./views/client-detail.js";
 import * as settings from "./views/settings.js";
 import * as adminPage from "./views/admin.js";
 import { showLogin } from "./views/login.js";
+import { clearReportDetails } from "./report-details.js";
 
 const ROUTES = [
   [/^#\/?(dashboard)?$/, dashboard, "dashboard"],
@@ -239,6 +240,7 @@ async function start(user) {
 function requireLogin() {
   renderSeq++;
   applyRole(null);
+  clearReportDetails();
   runCleanup();
   activeTab = null;
   pendingView = null;

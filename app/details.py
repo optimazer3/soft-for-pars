@@ -38,6 +38,25 @@ def employee_metric(task: dict) -> tuple[str, str] | None:
 
 
 async def task_details(client_id: int, kind: str, report_day: date, today: date, extras: dict) -> dict:
+    report = {}
+    async for update in task_detail_updates(client_id, kind, report_day, today, extras):
+        if "report" in update:
+            report = update["report"]
+        else:
+            report["items"][update["index"]].update(update["task"])
+            report["results"] = update["results"]
+    return report
+
+
+def result_method(recording: bool | None, has_result: bool | None) -> str:
+    if recording is None:
+        return "unknown"
+    if recording:
+        return "audio"
+    return "manual" if has_result else "empty"
+
+
+async def task_detail_updates(client_id: int, kind: str, report_day: date, today: date, extras: dict):
     source = ReportSource(client_id)
     daily = kind == "daily_tasks_detail"
     previous = kind == "tasks_prev"
@@ -77,43 +96,53 @@ async def task_details(client_id: int, kind: str, report_day: date, today: date,
     result = {"day": report_day, "week_start": None if daily else week, "counts": section.get("counts"),
               "displayed_total": displayed, "reconstructed": reconstructed and as_of is not None}
     if items is None:
-        return {**result, "items": None}
+        yield {"report": {**result, "items": None}}
+        return
 
-    rows = []
+    rows = [{key: task[key] for key in ("category", "person", "metric", "assigned_day", "status")} for task in items]
+    if daily:
+        yield {"report": {**result, "items": rows, "results": None}}
+        return
+
     methods = dict.fromkeys(RESULTS, 0)
+    pending = []
+    for index, (task, row) in enumerate(zip(items, rows)):
+        check_recording = task["status"] == "completed" and task["recording"] is None
+        if task["status"] == "completed" and not check_recording:
+            row["result"] = result_method(task["recording"], task["has_result"])
+            methods[row["result"]] += 1
+        key = (task["employee_id"], task["metric"], task["assigned_day"])
+        check_dynamics = task["category"] != "organizational" and all(key)
+        if task["category"] != "organizational" and task["metric"] and not check_dynamics:
+            row["dynamics"] = None
+        if check_recording or check_dynamics:
+            pending.append((index, task, check_recording, key if check_dynamics else None))
+    yield {"report": {**result, "items": rows, "results": dict(methods)}}
+
     dynamics = {}
     followups = None
     followups_checked = False
-    for task in items:
-        row = {key: task[key] for key in ("category", "person", "metric", "assigned_day", "status")}
-        if not daily:
-            if task["status"] == "completed":
-                recording = task["recording"]
-                if recording is None:
-                    recording = await source.fetch(OptimizerClient.recording_present, task["id"], as_of)
-                method = "audio" if recording is True else "unknown" if recording is None else (
-                    "manual" if task["has_result"] else "empty"
-                )
-                row["result"] = method
-                methods[method] += 1
-
-            key = (task["employee_id"], task["metric"], task["assigned_day"])
-            if task["category"] != "organizational" and all(key):
-                if key not in dynamics:
-                    dynamics[key] = await source.fetch(OptimizerClient.task_dynamics, *key)
-                row["dynamics"] = dynamics[key]
-            if previous and (row.get("dynamics") or {}).get("trend") == "declined":
-                if not followups_checked:
-                    followups_checked = True
-                    current = (extras.get("tasks") or {}).get("items")
-                    if current is None:
-                        current = (await fetch_breakdown(week + timedelta(days=7))).get("items")
-                    if current is not None:
-                        followups = {key for item in current if item["category"] == "development"
-                                     and (key := employee_metric(item))}
-                row["followup"] = None if followups is None else employee_metric(task) in followups
-        rows.append(row)
-    return {**result, "items": rows, "results": methods if not daily else None}
+    for index, task, check_recording, key in pending:
+        patch = {}
+        if check_recording:
+            recording = await source.fetch(OptimizerClient.recording_present, task["id"], as_of)
+            patch["result"] = result_method(recording, task["has_result"])
+            methods[patch["result"]] += 1
+        if key is not None:
+            if key not in dynamics:
+                dynamics[key] = await source.fetch(OptimizerClient.task_dynamics, *key)
+            patch["dynamics"] = dynamics[key]
+        if previous and (patch.get("dynamics") or {}).get("trend") == "declined":
+            if not followups_checked:
+                followups_checked = True
+                current = (extras.get("tasks") or {}).get("items")
+                if current is None:
+                    current = (await fetch_breakdown(week + timedelta(days=7))).get("items")
+                if current is not None:
+                    followups = {metric for item in current if item["category"] == "development"
+                                 and (metric := employee_metric(item))}
+            patch["followup"] = None if followups is None else employee_metric(task) in followups
+        yield {"index": index, "task": patch, "results": dict(methods)}
 
 
 async def signal_details(client_id: int, day: date, branches: list[dict] | None, signal: dict | None) -> dict:
