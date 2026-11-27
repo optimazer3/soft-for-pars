@@ -98,7 +98,8 @@ export const relSpan = (iso, compact = false) => html`<span data-rel="${iso || "
   ${compact ? html`data-rel-compact` : ""} title="${iso ? localDateTime(new Date(iso)) + " (Самара)" : ""}">${relTime(iso, compact)}</span>`;
 export function refreshRelTimes(root) {
   root.querySelectorAll("[data-rel]").forEach((el) => {
-    el.textContent = relTime(el.dataset.rel, el.hasAttribute("data-rel-compact"));
+    const text = relTime(el.dataset.rel, el.hasAttribute("data-rel-compact"));
+    if (el.textContent !== text) el.textContent = text;
   });
 }
 export const fmtTime = (d) => d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: APP_TIME_ZONE });
@@ -145,6 +146,7 @@ let rafId = 0;
 
 /** Animate every [data-count] element inside root from data-from (or 0) to its value. */
 export function animateCounters(root) {
+  if (root.closest?.(".static-list")) return;
   const els = root.querySelectorAll("[data-count]");
   const now = performance.now();
   els.forEach((el, i) => {

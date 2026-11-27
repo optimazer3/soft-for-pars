@@ -1,5 +1,5 @@
 // App shell: hash router, tab indicator, global "refresh all" button, sign-in.
-import { api } from "./api.js";
+import { api, clearListReads } from "./api.js";
 import { calendarDay, fmtTime, moveIndicator, plural, toast } from "./ui.js";
 import * as dashboard from "./views/dashboard.js";
 import * as clients from "./views/clients.js";
@@ -9,6 +9,7 @@ import * as settings from "./views/settings.js";
 import * as adminPage from "./views/admin.js";
 import { showLogin } from "./views/login.js";
 import { clearReportDetails } from "./report-details.js";
+import { reportDay } from "./report-date.js";
 
 const ROUTES = [
   [/^#\/?(dashboard)?$/, dashboard, "dashboard"],
@@ -56,10 +57,13 @@ async function route() {
   if (!match) { location.replace("#/dashboard"); return; }
 
   const seq = ++renderSeq;
+  const staticList = match.mod === dashboard || match.mod === clients;
   setActiveTab(match.tab);
+  view.setAttribute("aria-busy", "true");
   pendingView?.remove();
   const nextView = document.createElement("div");
   nextView.className = "view-page";
+  if (staticList) nextView.classList.add("static-list");
   if (view.childElementCount) nextView.classList.add("staging");
   nextView.inert = true;
   pendingView = nextView;
@@ -70,12 +74,14 @@ async function route() {
     runCleanup();
     view.replaceChildren(nextView);
     nextView.classList.remove("staging");
-    nextView.classList.add("entering");
+    if (!staticList) nextView.classList.add("entering");
     nextView.inert = false;
     pendingView = null;
     activeTab = match.tab;
     cleanup = dispose;
     window.scrollTo({ top: 0, behavior: "instant" });
+    if (match.mod === dashboard) api.clients(true).catch(() => {});
+    if (match.mod === clients) api.dashboard(reportDay(), true).catch(() => {});
   } catch (e) {
     if (seq !== renderSeq || e.status === 401) return; // 401 -> the login screen takes over
     nextView.remove();
@@ -88,6 +94,8 @@ async function route() {
       setActiveTab(activeTab);
       toast("error", "Не удалось открыть страницу", e.message);
     }
+  } finally {
+    if (seq === renderSeq) view.removeAttribute("aria-busy");
   }
 }
 
@@ -151,14 +159,15 @@ async function pollSync(announce = false) {
     for (;;) {
       const st = await api.syncStatus();
       showSync(st);
-      if (st.done !== lastDone) {
-        lastDone = st.done;
-        window.dispatchEvent(new CustomEvent("sync:progress", { detail: st }));
-      }
       if (!st.running) {
+        clearListReads();
         window.dispatchEvent(new CustomEvent("sync:done", { detail: st }));
         if (announce && st.total) summaryToast(st);
         break;
+      }
+      if (st.done !== lastDone) {
+        lastDone = st.done;
+        window.dispatchEvent(new CustomEvent("sync:progress", { detail: st }));
       }
       await new Promise((r) => setTimeout(r, 1000));
     }
@@ -240,10 +249,12 @@ async function start(user) {
 function requireLogin() {
   renderSeq++;
   applyRole(null);
+  clearListReads();
   clearReportDetails();
   runCleanup();
   activeTab = null;
   pendingView = null;
+  view.removeAttribute("aria-busy");
   view.replaceChildren();
   showLogin(start);
 }

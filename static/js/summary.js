@@ -136,8 +136,8 @@ export function summaryTiles(s, prev, start = 0, details = false) {
 }
 
 /** Dashboard card body: plan block and project figures. */
-export function summaryGrid(s, prev) {
-  return html`<div class="summary stagger">${planBlock(s.progress, prev?.progress)}${summaryTiles(s, prev, 1, true)}</div>`;
+export function summaryGrid(s) {
+  return html`<div class="summary">${planBlock(s.progress)}${summaryTiles(s, null, 1, true)}</div>`;
 }
 
 export const snapshotDate = (s) => s?.fetched_at ? fmtDay(s.day) : "";

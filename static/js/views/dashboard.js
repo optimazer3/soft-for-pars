@@ -2,7 +2,7 @@
 import { api } from "../api.js";
 import { formatValue, metricKind, metricLabel, metricStatus } from "../metrics.js";
 import {
-  animateCounters, avatar, debounce, fmtPeriod, hostOf, html, icon, mount, plural, refreshRelTimes,
+  avatar, debounce, fmtPeriod, hostOf, html, icon, mount, plural, refreshRelTimes,
   relSpan, segmented, STATUS_TEXT, syncErrorToast, toast, withBusy,
 } from "../ui.js";
 import { planCell } from "../plan.js";
@@ -59,10 +59,10 @@ const columns = [
   { key: "_date", label: "Данные актуальны на", width: 144 },
 ];
 
-function panel(c, i, prevSnap, canSync = true) {
+function panel(c, canSync = true) {
   const s = c.snapshot;
   const running = c.last_status === "running";
-  return html`<section class="panel" data-id="${c.id}" style="--i:${i}">
+  return html`<section class="panel" data-id="${c.id}">
     <div class="panel-head">
       ${avatar(c.name)}
       <div class="panel-title">
@@ -82,7 +82,7 @@ function panel(c, i, prevSnap, canSync = true) {
     </div>
     ${c.last_status === "error" && c.last_error ? html`<div class="error-banner">${icon("alert")}<div><b>Не удалось обновить данные.</b> ${c.last_error}</div></div>` : ""}
     ${s
-      ? summaryGrid(s, prevSnap)
+      ? summaryGrid(s)
       : html`<div class="empty inline">
           <p>${canSync ? "Данных пока нет" : "За эту дату данных нет"}</p>
           ${running || !canSync ? "" : html`<button class="btn btn-primary btn-sm" data-act="sync">${icon("refresh")} Обновить сейчас</button>`}</div>`}
@@ -99,18 +99,9 @@ function cellKpi(key, m) {
     <span class="p" title="${plan}">${plan}</span></span>`;
 }
 
-function skeleton() {
-  return html`<div class="page-head metrics-page-head"><div><div class="skeleton" style="width:180px;height:32px"></div></div></div>
-    <div class="panels">${[0, 1].map(() => html`<div class="panel">
-      <div class="skeleton" style="width:240px;height:38px;margin-bottom:18px"></div>
-      <div class="skeleton" style="height:62px;margin-bottom:16px"></div>
-      <div class="summary">${Array.from({ length: 7 }, (_, i) => html`<div class="skeleton" style="height:118px;${i === 0 ? "grid-column:span 2" : ""}"></div>`)}</div></div>`)}</div>`;
-}
-
 export async function render(root) {
-  mount(root, skeleton());
   let day = reportDay();
-  let data = await api.dashboard(day);
+  let data = await api.dashboard(day, true);
   let mode = "table";
   let query = "";
   let sort = { key: "name", dir: 1 };
@@ -152,7 +143,7 @@ export async function render(root) {
       ${err ? html`<span class="pill error">${plural(err, "ошибка", "ошибки", "ошибок")}</span>` : ""}`;
   }
 
-  function bodyHtml(prev = {}) {
+  function bodyHtml() {
     const list = visible();
     if (!data.clients.length) {
       return html`<div class="empty">
@@ -163,7 +154,7 @@ export async function render(root) {
     }
     if (!list.length) return html`<div class="empty"><h3>Ничего не найдено</h3><p>Попробуйте изменить запрос</p></div>`;
     if (mode === "cards") {
-      return html`<div class="panels stagger">${list.map((c, i) => panel(c, i, prev[c.id], !day || day === data.today))}</div>`;
+      return html`<div class="panels">${list.map((c) => panel(c, !day || day === data.today))}</div>`;
     }
     const th = ({ key, label, subtitle = "", title = label }) => {
       const active = sort.key === key;
@@ -176,7 +167,7 @@ export async function render(root) {
     return html`<div class="table-wrap" role="region" aria-label="Таблица показателей" tabindex="0"><table class="grid kpi-table">
       <colgroup><col>${columns.slice(1).map(({ width }) => html`<col style="width:${width}px">`)}<col style="width:42px"></colgroup>
       <thead><tr>${columns.map(th)}<th scope="col" aria-label="Действия"></th></tr></thead>
-      <tbody>${list.map((c, i) => html`<tr style="--i:${i}" data-id="${c.id}">
+      <tbody>${list.map((c) => html`<tr data-id="${c.id}">
         <td><div class="project-cell"><a class="client-cell" href="#/client/${c.id}">${avatar(c.name)}<span>
           <div class="name" title="${c.name}">${c.name}</div>
           <div class="sub"><span class="dot ${c.enabled ? c.last_status : "never"}"></span>
@@ -208,7 +199,7 @@ export async function render(root) {
   }
 
   mount(root, html`
-    <div class="page-head metrics-page-head">
+    <div class="page-head">
       <div>
         <h1 class="page-title">Показатели</h1>
         <div class="page-sub" id="summary">${summaryHtml()}</div>
@@ -234,9 +225,16 @@ export async function render(root) {
   const dateInput = root.querySelector("#report-day");
   const latest = root.querySelector("#latest-data");
   const reportStatus = root.querySelector("#report-status");
-  const drawBody = (prev) => {
+  let summary = String(summaryHtml());
+  function drawSummary() {
+    const next = String(summaryHtml());
+    if (next === summary) return;
+    summary = next;
+    mount(summaryEl, next);
+  }
+  const drawBody = () => {
     const scrollLeft = bodyEl.querySelector(".table-wrap")?.scrollLeft || 0;
-    mount(bodyEl, bodyHtml(prev));
+    mount(bodyEl, bodyHtml());
     if (scrollLeft) {
       const table = bodyEl.querySelector(".table-wrap");
       if (table) table.scrollLeft = scrollLeft;
@@ -306,6 +304,7 @@ export async function render(root) {
     const id = ++requestId;
     reportRequestId++;
     reportStatus.hidden = true;
+    reportStatus.classList.remove("is-reserved");
     loadingDay = true;
     bodyEl.inert = true;
     try {
@@ -314,7 +313,7 @@ export async function render(root) {
       day = newDay;
       selectReportDay(day);
       data = fresh;
-      mount(summaryEl, summaryHtml());
+      drawSummary();
       drawBody();
     } catch (err) {
       if (id === requestId && root.isConnected) toast("error", "Не удалось загрузить данные за дату", err.message);
@@ -333,6 +332,7 @@ export async function render(root) {
     const pending = data.clients.filter((client) => client.needs_report);
     if (!requestedDay || !pending.length) return;
     const id = ++reportRequestId;
+    reportStatus.classList.add("is-reserved");
     reportStatus.hidden = false;
     let failed = 0;
     for (const [index, client] of pending.entries()) {
@@ -363,30 +363,20 @@ export async function render(root) {
       if (id !== requestId || !root.isConnected) return;
       data = fresh;
       dateInput.max = data.today;
-      mount(summaryEl, summaryHtml());
+      drawSummary();
       refreshRelTimes(bodyEl);
-      const prevSnap = Object.fromEntries(old.clients.map((c) => [c.id, c.snapshot]));
+      const oldClients = new Map(old.clients.map((c) => [c.id, c]));
       const sameSet = old.clients.length === data.clients.length
         && data.clients.every((c, i) => old.clients[i].id === c.id);
-      const changed = data.clients.filter((c) => {
-        const o = old.clients.find((x) => x.id === c.id);
-        return !o || o.last_sync_at !== c.last_sync_at || o.last_status !== c.last_status
-          || o.enabled !== c.enabled || o.name !== c.name
-          || JSON.stringify(o.snapshot) !== JSON.stringify(c.snapshot);
-      });
-      if (force) { drawBody(); return; }
+      const changed = data.clients.filter((c) => JSON.stringify(oldClients.get(c.id)) !== JSON.stringify(c));
       if (!changed.length && sameSet) return;
-      if (mode !== "cards" || !sameSet) { drawBody(prevSnap); return; }
+      if (mode !== "cards" || !sameSet || query) { drawBody(); return; }
       for (const c of changed) {
         const el = bodyEl.querySelector(`.panel[data-id="${c.id}"]`);
         if (!el) continue; // filtered out by the search
         const tmp = document.createElement("div");
-        tmp.innerHTML = String(panel(c, 0, prevSnap[c.id], !day || day === data.today));
-        const next = tmp.firstElementChild;
-        if (prevSnap[c.id]?.fetched_at !== c.snapshot?.fetched_at) next.classList.add("flash");
-        next.querySelector(".summary")?.classList.remove("stagger");
-        el.replaceWith(next);
-        animateCounters(next);
+        tmp.innerHTML = String(panel(c, !day || day === data.today));
+        el.replaceWith(tmp.firstElementChild);
       }
       repositionReportDetails();
     } catch (err) {
@@ -396,9 +386,10 @@ export async function render(root) {
     }
   }
   const onSync = () => refresh();
+  const onSyncDone = () => refresh(true);
   const onVisible = () => { if (!document.hidden) refresh(); };
   window.addEventListener("sync:progress", onSync);
-  window.addEventListener("sync:done", onSync);
+  window.addEventListener("sync:done", onSyncDone);
   document.addEventListener("visibilitychange", onVisible);
   const timer = setInterval(onVisible, 60000); // keeps "обновлено N мин назад" honest
   return () => {
@@ -406,7 +397,7 @@ export async function render(root) {
     requestId++;
     reportRequestId++;
     window.removeEventListener("sync:progress", onSync);
-    window.removeEventListener("sync:done", onSync);
+    window.removeEventListener("sync:done", onSyncDone);
     document.removeEventListener("visibilitychange", onVisible);
     clearInterval(timer);
   };

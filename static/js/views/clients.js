@@ -1,12 +1,13 @@
 // Clients list: status, enable/disable, refresh, edit, delete.
 import { api } from "../api.js";
 import {
-  avatar, confirmModal, debounce, hostOf, html, icon, mount, relSpan, STATUS_TEXT, syncErrorToast, toast, withBusy,
+  avatar, confirmModal, debounce, hostOf, html, icon, mount, refreshRelTimes, relSpan, STATUS_TEXT, syncErrorToast, toast, withBusy,
 } from "../ui.js";
 
 export async function render(root) {
-  let clients = await api.clients();
+  let clients = await api.clients(true);
   let query = "";
+  let reloadId = 0;
 
   mount(root, html`
     <div class="page-head">
@@ -28,6 +29,7 @@ export async function render(root) {
   }
 
   function draw() {
+    const scrollLeft = list.querySelector(".table-wrap")?.scrollLeft || 0;
     const q = query.trim().toLowerCase();
     const rows = clients.filter((c) => !q || c.name.toLowerCase().includes(q) || c.base_url.toLowerCase().includes(q) || c.login.toLowerCase().includes(q));
     if (!clients.length) {
@@ -41,7 +43,7 @@ export async function render(root) {
     if (!rows.length) { mount(list, html`<div class="empty"><h3>Ничего не найдено</h3><p>Попробуйте изменить запрос</p></div>`); return; }
     mount(list, html`<div class="table-wrap"><table class="grid">
       <thead><tr><th>Клиент</th><th>Сайт</th><th>Логин</th><th>Состояние</th><th>Последний запуск</th><th>Автообновление</th><th></th></tr></thead>
-      <tbody>${rows.map((c, i) => html`<tr style="--i:${i}" data-id="${c.id}">
+      <tbody>${rows.map((c) => html`<tr data-id="${c.id}">
         <td><a class="client-cell" href="#/client/${c.id}">${avatar(c.name)}<span>
           <div class="name">${c.name}</div>${c.notes ? html`<div class="sub">${c.notes}</div>` : ""}</span></a></td>
         <td><a href="${c.base_url}" target="_blank" rel="noopener" class="chip">${hostOf(c.base_url)} ${icon("external")}</a></td>
@@ -55,6 +57,7 @@ export async function render(root) {
           <button class="icon-btn danger" data-act="delete" title="Удалить" aria-label="Удалить">${icon("trash")}</button>
         </div></td>
       </tr>`)}</tbody></table></div>`);
+    if (scrollLeft) list.querySelector(".table-wrap").scrollLeft = scrollLeft;
   }
   draw();
 
@@ -62,9 +65,14 @@ export async function render(root) {
   input.addEventListener("input", debounce(() => { query = input.value; draw(); }, 120));
 
   async function reload() {
+    const id = ++reloadId;
     try {
       const fresh = await api.clients();
-      if (!root.isConnected) return;
+      if (id !== reloadId || !root.isConnected) return;
+      if (JSON.stringify(fresh) === JSON.stringify(clients)) {
+        refreshRelTimes(list);
+        return;
+      }
       clients = fresh;
       draw();
     } catch { /* shown elsewhere */ }
@@ -80,6 +88,7 @@ export async function render(root) {
       const upd = await api.updateClient(id, {
         name: c.name, base_url: c.base_url, login: c.login, notes: c.notes, password: null, enabled: box.checked,
       });
+      reloadId++;
       Object.assign(c, upd);
       box.closest(".switch").title = upd.enabled ? "Обновляется по расписанию" : "Не обновляется по расписанию";
       toast("success", upd.enabled ? "Автообновление включено" : "Автообновление выключено", c.name);
@@ -108,10 +117,9 @@ export async function render(root) {
       if (!ok) return;
       try {
         await api.deleteClient(id);
-        tr.style.transition = "opacity .2s, transform .2s";
-        tr.style.opacity = "0";
-        tr.style.transform = "translateX(16px)";
-        setTimeout(() => { clients = clients.filter((x) => x.id !== id); draw(); }, 200);
+        reloadId++;
+        clients = clients.filter((x) => x.id !== id);
+        draw();
         toast("success", "Клиент удалён", c.name);
       } catch (err) {
         toast("error", "Не удалось удалить", err.message);
@@ -139,3 +147,4 @@ export async function render(root) {
     window.removeEventListener("sync:done", onSync);
   };
 }
+

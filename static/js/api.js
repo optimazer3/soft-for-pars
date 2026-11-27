@@ -29,6 +29,37 @@ async function request(method, url, body, { stream = false, signal } = {}) {
 
 const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "")).toString();
 
+const listReads = new Map();
+const LIST_FRESH_MS = 30_000;
+
+export function clearListReads() {
+  listReads.clear();
+}
+
+function readList(url, recent) {
+  const saved = listReads.get(url);
+  if (recent && saved && (saved.pending || Date.now() < saved.until)) return saved.promise;
+  const entry = { pending: true, until: 0 };
+  entry.promise = request("GET", url).then((data) => {
+    entry.pending = false;
+    entry.until = Date.now() + LIST_FRESH_MS;
+    return data;
+  }).catch((err) => {
+    if (listReads.get(url) === entry) listReads.delete(url);
+    throw err;
+  });
+  listReads.delete(url);
+  listReads.set(url, entry);
+  if (listReads.size > 8) listReads.delete(listReads.keys().next().value);
+  return entry.promise;
+}
+
+async function changeList(method, url, body) {
+  const result = await request(method, url, body);
+  clearListReads();
+  return result;
+}
+
 async function* taskUpdates(id, kind, day, signal) {
   const body = await request("GET", `/api/clients/${id}/task-details/${kind}?${qs({ day, stream: true })}`,
     undefined, { stream: true, signal });
@@ -66,21 +97,21 @@ export const api = {
   me: () => request("GET", "/api/auth/me"),
   login: (body) => request("POST", "/api/auth/login", body),
   logout: () => request("POST", "/api/auth/logout"),
-  dashboard: (day) => request("GET", `/api/dashboard${day ? `?${qs({ day })}` : ""}`),
-  clients: () => request("GET", "/api/clients"),
+  dashboard: (day, recent = false) => readList(`/api/dashboard${day ? `?${qs({ day })}` : ""}`, recent),
+  clients: (recent = false) => readList("/api/clients", recent),
   client: (id) => request("GET", `/api/clients/${id}`),
-  createClient: (body) => request("POST", "/api/clients", body),
-  updateClient: (id, body) => request("PUT", `/api/clients/${id}`, body),
-  deleteClient: (id) => request("DELETE", `/api/clients/${id}`),
+  createClient: (body) => changeList("POST", "/api/clients", body),
+  updateClient: (id, body) => changeList("PUT", `/api/clients/${id}`, body),
+  deleteClient: (id) => changeList("DELETE", `/api/clients/${id}`),
   testConnection: (body) => request("POST", "/api/clients/test", body),
-  syncClient: (id) => request("POST", `/api/clients/${id}/sync`),
-  syncAll: () => request("POST", "/api/sync"),
+  syncClient: (id) => changeList("POST", `/api/clients/${id}/sync`),
+  syncAll: () => changeList("POST", "/api/sync"),
   syncStatus: () => request("GET", "/api/sync/status"),
   snapshot: (id, day) => request("GET", `/api/clients/${id}/snapshot${day ? `?${qs({ day })}` : ""}`),
   taskUpdates,
   signalDetails: (id, day, signal) => request("GET", `/api/clients/${id}/signal-details/${day}`, undefined, { signal }),
-  loadReport: (id, day) => request("POST", `/api/clients/${id}/report/${day}`),
-  updateMetrics: (id, day, body) => request("PATCH", `/api/clients/${id}/metrics/${day}`, body),
+  loadReport: (id, day) => changeList("POST", `/api/clients/${id}/report/${day}`),
+  updateMetrics: (id, day, body) => changeList("PATCH", `/api/clients/${id}/metrics/${day}`, body),
   settings: () => request("GET", "/api/settings"),
   saveSettings: (body) => request("PUT", "/api/settings", body),
 };
