@@ -825,6 +825,18 @@ tr.is-disabled td:not(:last-child):not(:nth-last-child(2)) { opacity: .5; }
   margin: 6px 0 0; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-sm);
 }
 .report-results > div { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; color: var(--text-2); }
+.report-loading {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 5px; padding: 2px 7px;
+  border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+  font-size: 12px; font-weight: 550;
+}
+.report-loading::before {
+  content: ""; width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; background: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .report-loading::before { animation: reportLoadingPulse 1.45s ease-in-out infinite; }
+}
+@keyframes reportLoadingPulse { 50% { opacity: .35; } }
 .report-group h4 { margin: 0 0 4px; font-size: 14px; }
 .report-group h4 span { margin-left: 6px; color: var(--text-2); }
 .report-group ul, .signal-breakdown { list-style: none; }

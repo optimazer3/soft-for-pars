@@ -54,7 +54,7 @@ function renderTasks(report, kind, pending) {
       ${report.results ? html`<div class="report-results">
         <b>Результаты завершённых задач</b>
         <div>${METHODS.map(([key, label]) => html`<span>${label} — ${report.results[key]}</span>`)}</div>
-        ${pending ? html`<small class="report-note">Уточняем записи и динамику…</small>` : ""}
+        ${pending ? html`<small class="report-loading">Уточняем записи и динамику…</small>` : ""}
       </div>` : ""}
       ${CATEGORIES.map(([key, label]) => {
         const tasks = report.items.filter((task) => task.category === key);
