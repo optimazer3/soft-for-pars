@@ -203,8 +203,12 @@ code { font: 12px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace; backgr
 .view-page { max-width: 1440px; margin: 0 auto; padding: 36px 32px 96px; }
 .view-page.staging { position: fixed; inset: 0; visibility: hidden; overflow: clip; }
 .view-page.staging * { animation: none; }
-.view-page.entering { animation: viewIn var(--t-base) var(--ease-out) both; }
+.view-page.entering:not(.static-list) { animation: viewIn var(--t-base) var(--ease-out) both; }
 @keyframes viewIn { from { opacity: .55; } }
+@media (prefers-reduced-motion: no-preference) {
+  .view-page.static-list.entering { animation: listViewIn 180ms var(--ease-out); }
+}
+@keyframes listViewIn { from { opacity: .82; } }
 
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 28px; flex-wrap: wrap; }
 .view-page.static-list { max-width: 1680px; padding: 12px 12px 6px; }

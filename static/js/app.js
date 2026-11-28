@@ -74,7 +74,7 @@ async function route() {
     runCleanup();
     view.replaceChildren(nextView);
     nextView.classList.remove("staging");
-    if (!staticList) nextView.classList.add("entering");
+    nextView.classList.add("entering");
     nextView.inert = false;
     pendingView = null;
     activeTab = match.tab;
