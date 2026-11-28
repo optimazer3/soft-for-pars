@@ -111,7 +111,10 @@ async function loadReport(entry, id, kind, day) {
     }
     let complete = false;
     for await (const update of api.taskUpdates(id, kind, day, signal)) {
-      if (update.report) entry.report = update.report;
+      if (update.report) {
+        entry.report = update.report;
+        entry.refreshPending = update.refresh_pending;
+      }
       if (update.task && entry.report?.items?.[update.index]) {
         Object.assign(entry.report.items[update.index], update.task);
         entry.report.results = update.results;
@@ -124,7 +127,7 @@ async function loadReport(entry, id, kind, day) {
     entry.error = err;
   } finally {
     entry.loading = false;
-    entry.expires = entry.error ? 0 : Date.now() + CACHE_MS;
+    entry.expires = entry.error ? 0 : Date.now() + (entry.refreshPending ? 3000 : CACHE_MS);
     notify();
   }
 }

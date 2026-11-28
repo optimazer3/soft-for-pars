@@ -141,6 +141,17 @@ MIGRATIONS = [
         PRIMARY KEY (client_id, day)
     )""",
     f"""
+    CREATE TABLE IF NOT EXISTS {SCHEMA_NAME}.detail_reports (
+        client_id   bigint NOT NULL REFERENCES {SCHEMA_NAME}.clients(id) ON DELETE CASCADE,
+        day         date NOT NULL,
+        kind        text NOT NULL,
+        fingerprint text NOT NULL,
+        source_at   timestamptz NOT NULL,
+        complete    boolean NOT NULL,
+        data        jsonb NOT NULL,
+        PRIMARY KEY (client_id, day, kind)
+    )""",
+    f"""
     DO $$
     BEGIN
       IF EXISTS (SELECT 1 FROM information_schema.columns
@@ -151,7 +162,7 @@ MIGRATIONS = [
     # Lock the tables down for Supabase API roles (no-op on plain Postgres).
     *(f"ALTER TABLE {SCHEMA_NAME}.{t} ENABLE ROW LEVEL SECURITY" for t in (
         "clients", "snapshots", "settings", "users", "sessions", "events", "daily_signals", "metric_overrides",
-        "historical_reports",
+        "historical_reports", "detail_reports",
     )),
     f"""
     DO $$
@@ -349,7 +360,7 @@ def delete_settings(keys: list[str]) -> None:
 def save_snapshot(client_id: int, period: str, source_updated_at: str | None,
                   kpi: dict, branches: list[dict], progress: dict | None = None,
                   extras: dict | None = None, started_at: datetime | None = None,
-                  signals: dict | None = None) -> None:
+                  signals: dict | None = None) -> datetime:
     fetched_at = now()
     day = timestamp(started_at or fetched_at).date()
 
@@ -378,6 +389,23 @@ def save_snapshot(client_id: int, period: str, source_updated_at: str | None,
             save(conn)
 
     _run(save_transaction)
+    return fetched_at
+
+
+UPSERT_DETAIL_REPORT = """
+    INSERT INTO app.detail_reports(client_id, day, kind, fingerprint, source_at, complete, data)
+    VALUES (%s, %s, %s, %s, %s, %s, %s)
+    ON CONFLICT (client_id, day, kind) DO UPDATE SET
+        fingerprint = excluded.fingerprint, source_at = excluded.source_at,
+        complete = excluded.complete, data = excluded.data
+    WHERE detail_reports.source_at <= excluded.source_at
+      AND (excluded.complete OR NOT detail_reports.complete OR detail_reports.fingerprint <> excluded.fingerprint)
+"""
+
+
+def save_detail_report(client_id: int, day: date, kind: str, fingerprint: str,
+                       source_at: datetime, data: dict, complete: bool = True) -> None:
+    execute(UPSERT_DETAIL_REPORT, (client_id, day, kind, fingerprint, source_at, complete, Jsonb(data)))
 
 
 UPSERT_SIGNALS = """
@@ -464,7 +492,7 @@ def prune_snapshots(retention_days: int) -> int:
         """,
         (cutoff, retention),
     )
-    return execute(
+    removed = execute(
         """
         DELETE FROM app.snapshots s
         WHERE s.day < %s::date - %s::int
@@ -473,4 +501,16 @@ def prune_snapshots(retention_days: int) -> int:
         """,
         (cutoff, retention),
     )
+    execute(
+        """
+        DELETE FROM app.detail_reports d
+        WHERE d.day < %s::date - %s::int
+          AND d.source_at < (%s::date - %s::int)::timestamp AT TIME ZONE 'Europe/Samara'
+          AND NOT EXISTS (SELECT 1 FROM app.snapshots s WHERE s.client_id = d.client_id AND s.day = d.day)
+          AND NOT EXISTS (SELECT 1 FROM app.historical_reports h WHERE h.client_id = d.client_id AND h.day = d.day)
+          AND NOT EXISTS (SELECT 1 FROM app.daily_signals s WHERE s.client_id = d.client_id AND s.day = d.day)
+        """,
+        (cutoff, retention, cutoff, retention),
+    )
+    return removed
 

@@ -19,7 +19,8 @@ load_env()
 
 from . import auth, db  # noqa: E402
 from .collector import CooldownError, collector
-from .details import TASK_DETAILS, signal_details, task_detail_updates, task_details
+from .detail_cache import TaskReport, detail_reports
+from .details import TASK_DETAILS, collect_report, signal_details
 from .local_time import FIRST_SYNC
 from .metrics import MetricOverrides, display_snapshot, needs_report, summary_snapshot
 from .optimizer import OptimizerError, normalize_base_url
@@ -396,27 +397,37 @@ def project_report(client_id: int, day: date | None) -> dict:
             "needs_report": bool(day and needs_report(recorded, signal, archive))}
 
 
-def task_report(client_id: int, day: date | None, today: date) -> dict:
+def task_report(client_id: int, day: date | None, today: date, kind: str) -> tuple[dict, dict | None]:
     selected = day or today
     row = db.query_one(
         """
-        SELECT s.day, s.extras, o.metrics, a.data -> 'extras' AS archived_extras
+        SELECT s.day, s.fetched_at, s.extras, o.metrics, a.data -> 'extras' AS archived_extras,
+               d.fingerprint, d.source_at AS detail_source_at, d.complete, d.data AS detail_data
         FROM app.clients c
         LEFT JOIN LATERAL (
-            SELECT day, extras FROM app.snapshots
+            SELECT day, fetched_at, extras FROM app.snapshots
             WHERE client_id = c.id AND (%(day)s::date IS NULL OR day = %(day)s)
             ORDER BY day DESC LIMIT 1
         ) s ON true
         LEFT JOIN app.metric_overrides o ON o.client_id = c.id AND o.day = %(selected)s
         LEFT JOIN app.historical_reports a ON a.client_id = c.id AND a.day = %(archive_day)s::date
+        LEFT JOIN app.detail_reports d ON d.client_id = c.id AND d.kind = %(kind)s
+            AND d.day = CASE WHEN %(kind)s = 'daily_tasks_detail' THEN %(selected)s
+                             ELSE COALESCE(%(day)s::date, s.day, %(selected)s) END
         WHERE c.id = %(client_id)s
         """,
-        {"client_id": client_id, "day": day, "selected": selected, "archive_day": day if day and day < today else None},
+        {"client_id": client_id, "day": day, "selected": selected, "kind": kind,
+         "archive_day": day if day and day < today else None},
     )
     if row is None:
         raise HTTPException(404, "Клиент не найден")
-    recorded = {"day": row["day"], "extras": row["extras"], "kpi": {}} if row["day"] else None
-    return display_snapshot(recorded, None, row["metrics"], selected, {"extras": row["archived_extras"]}) or {}
+    recorded = {"day": row["day"], "fetched_at": row["fetched_at"],
+                "extras": row["extras"], "kpi": {}} if row["day"] else None
+    snapshot = display_snapshot(recorded, None, row["metrics"], selected, {"extras": row["archived_extras"]}) or {}
+    saved = ({"fingerprint": row["fingerprint"], "source_at": row["detail_source_at"],
+              "complete": row["complete"], "data": row["detail_data"]}
+             if row["detail_data"] is not None else None)
+    return snapshot, saved
 
 
 @app.get("/api/clients/{client_id}/task-details/{kind}")
@@ -426,14 +437,15 @@ async def project_task_details(client_id: int, kind: str, day: date | None = Non
         raise HTTPException(404, "Неизвестный показатель задач")
     if day and day > today:
         raise HTTPException(422, "Выберите сегодняшнюю или прошедшую дату")
-    snapshot = await asyncio.to_thread(task_report, client_id, day, today)
+    snapshot, saved = await asyncio.to_thread(task_report, client_id, day, today, kind)
     selected = day or (snapshot.get("day") if kind != "daily_tasks_detail" else None) or today
-    args = (client_id, kind, selected, today, snapshot.get("extras") or {})
+    source_at = snapshot.get("fetched_at") if snapshot.get("day") == selected else None
+    detail = TaskReport(client_id, kind, selected, today, snapshot.get("extras") or {}, source_at)
     if not stream:
-        return await task_details(*args)
+        return await collect_report(detail_reports.updates(detail, saved))
 
     async def updates():
-        async for update in task_detail_updates(*args):
+        async for update in detail_reports.updates(detail, saved):
             yield json.dumps(update, ensure_ascii=False, default=str) + "\n"
         yield '{"complete":true}\n'
 
@@ -445,11 +457,13 @@ def signal_report(client_id: int, day: date) -> tuple[list[dict] | None, dict | 
     row = db.query_one(
         """
         SELECT d.counts, COALESCE(s.branches, a.data -> 'branch_roster', a.data -> 'branches',
-            (SELECT branches FROM app.snapshots WHERE client_id = c.id ORDER BY day DESC LIMIT 1)) AS branches
+            (SELECT branches FROM app.snapshots WHERE client_id = c.id ORDER BY day DESC LIMIT 1),
+            r.data -> 'branches') AS branches
         FROM app.clients c
         LEFT JOIN app.daily_signals d ON d.client_id = c.id AND d.day = %(day)s
         LEFT JOIN app.snapshots s ON s.client_id = c.id AND s.day = %(day)s
         LEFT JOIN app.historical_reports a ON a.client_id = c.id AND a.day = %(day)s
+        LEFT JOIN app.detail_reports r ON r.client_id = c.id AND r.day = %(day)s AND r.kind = 'signals'
         WHERE c.id = %(client_id)s
         """,
         {"client_id": client_id, "day": day},

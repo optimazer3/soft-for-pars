@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from . import db
+from .detail_cache import detail_reports
 from .history import collect_history, historical_activity
 from .local_time import timestamp
 from .metrics import needs_report
@@ -80,8 +81,13 @@ class Collector:
         if self._run_task is not None and not self._run_task.done():
             self._run_task.cancel()
             await asyncio.gather(self._run_task, return_exceptions=True)
+        await detail_reports.close()
         if self._http:
             await self._http.aclose()
+
+    async def _wait_for_collection(self) -> None:
+        while self.state.running or self.state.active:
+            await asyncio.sleep(0.25)
 
     def status(self) -> dict:
         return asdict(self.state)
@@ -207,11 +213,12 @@ class Collector:
                     raise OptimizerError("Не задан пароль клиента — укажите его в редактировании клиента")
                 client = self._client(row["base_url"], row["login"], row["password"])
                 res = await client.collect(at=at)
-                await adb(db.save_snapshot, client_id, res.period, res.source_updated_at,
-                          res.kpi, res.branches, res.progress, res.extras, at, res.signals)
+                fetched_at = await adb(db.save_snapshot, client_id, res.period, res.source_updated_at,
+                                       res.kpi, res.branches, res.progress, res.extras, at, res.signals)
                 await adb(db.execute,
                           "UPDATE app.clients SET last_status = 'ok', last_error = NULL, last_sync_at = %s WHERE id = %s",
                           (db.now(), client_id))
+                detail_reports.schedule(client_id, at.date(), fetched_at, res.extras, client, self._wait_for_collection)
                 return {"ok": True}
             except Exception as exc:  # noqa: BLE001 - every failure is reported to the UI
                 msg = str(exc) if isinstance(exc, OptimizerError) else f"{type(exc).__name__}: {exc}"

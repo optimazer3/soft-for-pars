@@ -1,11 +1,13 @@
 """Drill-downs for the task and branch signal figures."""
 
+import asyncio
 import logging
+from copy import deepcopy
 from datetime import date, datetime, timedelta
 
-from .collector import collector
+from . import db
 from .local_time import SAMARA
-from .optimizer import OptimizerClient, OptimizerError
+from .optimizer import OptimizerClient, OptimizerError, ServerBusyError
 from .tasks import weekly_breakdown
 
 log = logging.getLogger(__name__)
@@ -14,20 +16,32 @@ TASK_DETAILS = {"tasks_prev", "tasks", "daily_tasks_detail"}
 
 
 class ReportSource:
-    def __init__(self, client_id: int):
+    def __init__(self, client_id: int, client: OptimizerClient | None = None, wait=None):
         self.client_id = client_id
-        self.client = None
+        self.client = client
+        self.wait = wait
         self.unavailable = False
+        self.failed = False
 
     async def fetch(self, method, *args):
         if self.unavailable:
             return None
         try:
+            if self.wait is not None:
+                await self.wait()
             if self.client is None:
-                self.client = await collector.report_client(self.client_id)
-            return await self.client._optional(method(self.client, *args))
-        except OptimizerError as exc:
-            self.unavailable = True
+                from .collector import collector
+
+                try:
+                    self.client = await collector.report_client(self.client_id)
+                except OptimizerError:
+                    self.unavailable = True
+                    raise
+            return await method(self.client, *args)
+        except (OptimizerError, KeyError, TypeError, ValueError, IndexError, AttributeError) as exc:
+            self.failed = True
+            if isinstance(exc, ServerBusyError):
+                self.unavailable = True
             log.info("client %s report source unavailable: %s", self.client_id, exc)
         return None
 
@@ -38,13 +52,21 @@ def employee_metric(task: dict) -> tuple[str, str] | None:
 
 
 async def task_details(client_id: int, kind: str, report_day: date, today: date, extras: dict) -> dict:
+    return await collect_report(task_detail_updates(client_id, kind, report_day, today, extras))
+
+
+async def collect_report(updates) -> dict:
     report = {}
-    async for update in task_detail_updates(client_id, kind, report_day, today, extras):
-        if "report" in update:
-            report = update["report"]
-        else:
-            report["items"][update["index"]].update(update["task"])
-            report["results"] = update["results"]
+    async for update in updates:
+        report = apply_report_update(report, update)
+    return report
+
+
+def apply_report_update(report: dict, update: dict) -> dict:
+    if "report" in update:
+        return deepcopy(update["report"])
+    report["items"][update["index"]].update(update["task"])
+    report["results"] = update["results"]
     return report
 
 
@@ -56,8 +78,9 @@ def result_method(recording: bool | None, has_result: bool | None) -> str:
     return "manual" if has_result else "empty"
 
 
-async def task_detail_updates(client_id: int, kind: str, report_day: date, today: date, extras: dict):
-    source = ReportSource(client_id)
+async def task_detail_updates(client_id: int, kind: str, report_day: date, today: date, extras: dict, *,
+                              source: ReportSource | None = None):
+    source = source or ReportSource(client_id)
     daily = kind == "daily_tasks_detail"
     previous = kind == "tasks_prev"
     section = extras.get(kind) or {}
@@ -80,6 +103,7 @@ async def task_detail_updates(client_id: int, kind: str, report_day: date, today
         try:
             return weekly_breakdown(data, as_of)
         except (KeyError, TypeError, ValueError):
+            source.failed = True
             log.warning("client %s returned an invalid task list for %s", client_id, start)
             return {}
 
@@ -145,10 +169,18 @@ async def task_detail_updates(client_id: int, kind: str, report_day: date, today
         yield {"index": index, "task": patch, "results": dict(methods)}
 
 
-async def signal_details(client_id: int, day: date, branches: list[dict] | None, signal: dict | None) -> dict:
-    source = ReportSource(client_id)
+async def signal_details(client_id: int, day: date, branches: list[dict] | None, signal: dict | None, *,
+                         source: ReportSource | None = None) -> dict:
+    source = source or ReportSource(client_id)
     if branches is None:
+        started_at = db.now()
         branches = await source.fetch(OptimizerClient.branches)
+        if branches is not None and not source.failed:
+            try:
+                await asyncio.to_thread(db.save_detail_report, client_id, day, "signals", "roster-v1",
+                                        started_at, {"branches": branches})
+            except Exception:
+                log.exception("could not save branch roster for client %s", client_id)
     counts = signal["counts"]["branches"] if signal else {}
     roster = {str(branch["id"]): branch["name"] for branch in branches or []}
     for branch_id, row in counts.items():
