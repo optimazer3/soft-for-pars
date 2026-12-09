@@ -100,24 +100,29 @@ function cellKpi(key, m) {
     <span class="p" title="${plan}">${plan}</span></span>`;
 }
 
-function totalsRow(clients) {
+function totalsPanel(clients) {
   const totals = dashboardTotals(clients);
-  return html`<tr class="kpi-totals">
-    <th scope="row">ИТОГО</th>
-    <td class="num" title="Среднее по проектам со значением, отличным от 0%">${planCell(totals.execution == null ? null : { execution_percent: totals.execution }, "exec")}</td>
-    <td class="num" title="Среднее по проектам со значением, отличным от 0%">${planCell(totals.forecast == null ? null : { forecast_percent: totals.forecast }, "forecast", { delta: totals.forecastDelta })}</td>
-    <td class="num">${cellKpi("sales_amount", totals.sales)}</td>
-    <td class="num">${cellKpi("vtl_orders_count", totals.orders)}</td>
-    <td class="num">${hoursCell(totals.activity)}</td>
-    <td class="num">${ratioCell(totals.previousTasks)}</td>
-    <td class="num">${ratioCell(totals.currentTasks, "", true)}</td>
-    <td class="num">${countCell(totals.tasksCreated)}</td>
-    <td class="num">${signalsCell(totals.signals)}</td>
-    <td class="num">${countCell(totals.analysisTasks)}</td>
-    <td class="num">${ratioCell(totals.badges)}</td>
-    <td class="num cell-muted">—</td>
-    <td></td>
-  </tr>`;
+  const metric = (label, value, title = label) => html`<div class="dashboard-total" title="${title}">
+    <span class="dashboard-total-label">${label}</span>${value}
+  </div>`;
+  const averageTitle = "Среднее по проектам со значением, отличным от 0%";
+  return html`<section class="dashboard-totals" aria-label="Итого по всем проектам" tabindex="0">
+    <div class="dashboard-totals-title">
+      <strong>ИТОГО</strong>
+      <span>${plural(clients.length, "клиент", "клиента", "клиентов")}</span>
+    </div>
+    ${metric("План продаж", planCell(totals.execution == null ? null : { execution_percent: totals.execution }, "exec"), averageTitle)}
+    ${metric("Прогноз", planCell(totals.forecast == null ? null : { forecast_percent: totals.forecast }, "forecast", { delta: totals.forecastDelta }), averageTitle)}
+    ${metric("Сумма заказов", cellKpi("sales_amount", totals.sales))}
+    ${metric("Заказы ВТЛ", cellKpi("vtl_orders_count", totals.orders))}
+    ${metric("Активность", hoursCell(totals.activity))}
+    ${metric("Задачи · прош.", ratioCell(totals.previousTasks), "Задачи прошлой недели")}
+    ${metric("Задачи · тек.", ratioCell(totals.currentTasks, "", true), "Задачи этой недели (наличие записей)")}
+    ${metric("Задач за день", countCell(totals.tasksCreated))}
+    ${metric("Сигналы", signalsCell(totals.signals), "Сигналы · разобрано / всего")}
+    ${metric("Задачи из анализа", countCell(totals.analysisTasks))}
+    ${metric("Бейджи", ratioCell(totals.badges))}
+  </section>`;
 }
 
 export async function render(root) {
@@ -185,9 +190,10 @@ export async function render(root) {
         <button type="button" class="column-label" title="${title}" aria-label="${title}"><span>${label}</span>${subtitle ? html`<small>${subtitle}</small>` : ""}<span class="arrow" aria-hidden="true">▲</span></button>
       </th>`;
     };
-    return html`<div class="table-wrap kpi-table-wrap" role="region" aria-label="Таблица показателей" tabindex="0"><table class="grid kpi-table">
+    return html`${totalsPanel(data.clients)}
+    <div class="table-wrap kpi-table-wrap" role="region" aria-label="Таблица показателей" tabindex="0"><table class="grid kpi-table">
       <colgroup><col>${columns.slice(1).map(({ width }) => html`<col style="width:${width}px">`)}<col style="width:42px"></colgroup>
-      <thead><tr>${columns.map(th)}<th scope="col" aria-label="Действия"></th></tr>${totalsRow(data.clients)}</thead>
+      <thead><tr>${columns.map(th)}<th scope="col" aria-label="Действия"></th></tr></thead>
       <tbody>${!list.length ? html`<tr><td class="cell-muted" colspan="${columns.length + 1}">Ничего не найдено. Попробуйте изменить запрос.</td></tr>` : ""}
       ${list.map((c) => html`<tr data-id="${c.id}">
         <td><div class="project-cell"><a class="client-cell" href="#/client/${c.id}">${avatar(c.name)}<span>
@@ -258,8 +264,10 @@ export async function render(root) {
     const previousTable = bodyEl.querySelector(".kpi-table-wrap");
     const scrollLeft = previousTable?.scrollLeft ?? 0;
     const scrollTop = previousTable?.scrollTop ?? 0;
+    const totalsScrollLeft = bodyEl.querySelector(".dashboard-totals")?.scrollLeft ?? 0;
     mount(bodyEl, bodyHtml());
     bodyEl.querySelector(".kpi-table-wrap")?.scrollTo(scrollLeft, scrollTop);
+    bodyEl.querySelector(".dashboard-totals")?.scrollTo(totalsScrollLeft, 0);
     repositionReportDetails();
   };
 
