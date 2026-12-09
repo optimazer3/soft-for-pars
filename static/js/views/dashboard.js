@@ -191,7 +191,8 @@ export async function render(root) {
       </th>`;
     };
     return html`${totalsPanel(data.clients)}
-    <div class="table-wrap kpi-table-wrap" role="region" aria-label="Таблица показателей" tabindex="0"><table class="grid kpi-table">
+    <div class="table-wrap kpi-table-wrap" role="region" aria-label="Таблица показателей" tabindex="0" style="--visible-project-rows:${Math.max(1, list.length)}">
+      <table class="grid kpi-table">
       <colgroup><col>${columns.slice(1).map(({ width }) => html`<col style="width:${width}px">`)}<col style="width:42px"></colgroup>
       <thead><tr>${columns.map(th)}<th scope="col" aria-label="Действия"></th></tr></thead>
       <tbody>${!list.length ? html`<tr><td class="cell-muted" colspan="${columns.length + 1}">Ничего не найдено. Попробуйте изменить запрос.</td></tr>` : ""}
