@@ -10,6 +10,7 @@ import { countCell, hoursCell, kpiDate, ratioCell, signalsCell, summaryGrid, tas
 import { editMetrics } from "../metric-editor.js";
 import { reportDay, selectReportDay } from "../report-date.js";
 import { closeReportDetails, detailLink, openReportDetails, repositionReportDetails } from "../report-details.js";
+import { dashboardTotals } from "../dashboard-totals.js";
 
 /** One KPI tile. `prev` = previous value for the count-up animation. */
 export function tile(key, m, i = 0, prev) {
@@ -93,10 +94,30 @@ function cellKpi(key, m) {
   if (!m) return html`<span class="cell-kpi"><span class="v" style="color:var(--text-3)">—</span></span>`;
   const kind = metricKind(key);
   const fact = formatValue(m.current, kind);
-  const plan = m.plan ? `план ${formatValue(m.plan, kind)}` : "план —";
+  const plan = `план ${formatValue(m.plan, kind)}`;
   return html`<span class="cell-kpi">
     <span class="v" title="${fact}"><span class="dot ${metricStatus(m)}"></span><span>${fact}</span></span>
     <span class="p" title="${plan}">${plan}</span></span>`;
+}
+
+function totalsRow(clients) {
+  const totals = dashboardTotals(clients);
+  return html`<tr class="kpi-totals">
+    <th scope="row">ИТОГО</th>
+    <td class="num" title="Среднее по проектам со значением, отличным от 0%">${planCell(totals.execution == null ? null : { execution_percent: totals.execution }, "exec")}</td>
+    <td class="num" title="Среднее по проектам со значением, отличным от 0%">${planCell(totals.forecast == null ? null : { forecast_percent: totals.forecast }, "forecast", { delta: totals.forecastDelta })}</td>
+    <td class="num">${cellKpi("sales_amount", totals.sales)}</td>
+    <td class="num">${cellKpi("vtl_orders_count", totals.orders)}</td>
+    <td class="num">${hoursCell(totals.activity)}</td>
+    <td class="num">${ratioCell(totals.previousTasks)}</td>
+    <td class="num">${ratioCell(totals.currentTasks, "", true)}</td>
+    <td class="num">${countCell(totals.tasksCreated)}</td>
+    <td class="num">${signalsCell(totals.signals)}</td>
+    <td class="num">${countCell(totals.analysisTasks)}</td>
+    <td class="num">${ratioCell(totals.badges)}</td>
+    <td class="num cell-muted">—</td>
+    <td></td>
+  </tr>`;
 }
 
 export async function render(root) {
@@ -152,8 +173,8 @@ export async function render(root) {
         <p>Добавьте сайт Оптимайзера клиента — и его показатели появятся здесь.</p>
         <a class="btn btn-primary" href="#/clients/new">${icon("plus")} Добавить клиента</a></div>`;
     }
-    if (!list.length) return html`<div class="empty"><h3>Ничего не найдено</h3><p>Попробуйте изменить запрос</p></div>`;
     if (mode === "cards") {
+      if (!list.length) return html`<div class="empty"><h3>Ничего не найдено</h3><p>Попробуйте изменить запрос</p></div>`;
       return html`<div class="panels">${list.map((c) => panel(c, !day || day === data.today))}</div>`;
     }
     const th = ({ key, label, subtitle = "", title = label }) => {
@@ -164,10 +185,11 @@ export async function render(root) {
         <button type="button" class="column-label" title="${title}" aria-label="${title}"><span>${label}</span>${subtitle ? html`<small>${subtitle}</small>` : ""}<span class="arrow" aria-hidden="true">▲</span></button>
       </th>`;
     };
-    return html`<div class="table-wrap" role="region" aria-label="Таблица показателей" tabindex="0"><table class="grid kpi-table">
+    return html`<div class="table-wrap kpi-table-wrap" role="region" aria-label="Таблица показателей" tabindex="0"><table class="grid kpi-table">
       <colgroup><col>${columns.slice(1).map(({ width }) => html`<col style="width:${width}px">`)}<col style="width:42px"></colgroup>
-      <thead><tr>${columns.map(th)}<th scope="col" aria-label="Действия"></th></tr></thead>
-      <tbody>${list.map((c) => html`<tr data-id="${c.id}">
+      <thead><tr>${columns.map(th)}<th scope="col" aria-label="Действия"></th></tr>${totalsRow(data.clients)}</thead>
+      <tbody>${!list.length ? html`<tr><td class="cell-muted" colspan="${columns.length + 1}">Ничего не найдено. Попробуйте изменить запрос.</td></tr>` : ""}
+      ${list.map((c) => html`<tr data-id="${c.id}">
         <td><div class="project-cell"><a class="client-cell" href="#/client/${c.id}">${avatar(c.name)}<span>
           <div class="name" title="${c.name}">${c.name}</div>
           <div class="sub"><span class="dot ${c.enabled ? c.last_status : "never"}"></span>
@@ -233,12 +255,11 @@ export async function render(root) {
     mount(summaryEl, next);
   }
   const drawBody = () => {
-    const scrollLeft = bodyEl.querySelector(".table-wrap")?.scrollLeft || 0;
+    const previousTable = bodyEl.querySelector(".kpi-table-wrap");
+    const scrollLeft = previousTable?.scrollLeft ?? 0;
+    const scrollTop = previousTable?.scrollTop ?? 0;
     mount(bodyEl, bodyHtml());
-    if (scrollLeft) {
-      const table = bodyEl.querySelector(".table-wrap");
-      if (table) table.scrollLeft = scrollLeft;
-    }
+    bodyEl.querySelector(".kpi-table-wrap")?.scrollTo(scrollLeft, scrollTop);
     repositionReportDetails();
   };
 

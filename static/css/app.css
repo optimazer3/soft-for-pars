@@ -22,6 +22,7 @@
 
 /* ---------- Tokens ---------- */
 :root {
+  --topbar-height: 60px;
   /* surfaces */
   --bg: #0b0c0f;
   --surface-1: #111317;
@@ -120,7 +121,7 @@ code { font: 12px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace; backgr
 
 /* ---------- Top bar ---------- */
 .topbar {
-  position: sticky; top: 0; z-index: 50; height: 60px;
+  position: sticky; top: 0; z-index: 50; height: var(--topbar-height);
   display: flex; align-items: center; gap: 28px;
   padding: 0 max(32px, calc((100% - 1440px) / 2 + 32px));
   background: var(--topbar-bg); backdrop-filter: blur(16px) saturate(150%);
@@ -404,6 +405,15 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 .grid tbody tr:last-child td { border-bottom: 0; }
 .grid .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .grid.kpi-table { min-width: 1500px; font-size: 13px; line-height: 1.25; table-layout: fixed; }
+.view-page:has(.kpi-table-wrap) {
+  display: flex; flex-direction: column; max-height: calc(100dvh - var(--topbar-height));
+}
+.view-page:has(.kpi-table-wrap) > .page-head { flex-shrink: 0; }
+#dash-body:has(.kpi-table-wrap) { display: flex; flex-direction: column; min-height: 0; }
+.kpi-table thead { position: sticky; top: 0; z-index: 2; background: var(--surface-1); }
+.kpi-table .kpi-totals { background: var(--surface-2); }
+.kpi-table .kpi-totals > * { border-bottom-color: var(--line-strong); }
+.kpi-table .kpi-totals > th { color: var(--accent); font-weight: 650; }
 .grid.kpi-table th, .grid.kpi-table td.num { text-align: center; }
 .grid.kpi-table th:first-child { text-align: left; }
 .grid.kpi-table th { vertical-align: middle; line-height: 1.3; }

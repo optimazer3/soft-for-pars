@@ -70,13 +70,13 @@ export function planRow(p, { prev } = {}) {
 }
 
 /** Table cell: execution % with a mini bar, or forecast % with its delta. */
-export function planCell(p, what) {
+export function planCell(p, what, { delta } = {}) {
   if (!p) return html`<span class="plan-cell"><span class="v" style="color:var(--text-3)">—</span></span>`;
   if (what === "forecast") {
-    const d = forecastDelta(p);
-    const delta = d === null ? "" : signedMoney(d);
+    const difference = delta === undefined ? forecastDelta(p) : delta;
+    const formattedDelta = difference === null ? "" : signedMoney(difference);
     return html`<span class="plan-cell"><span class="v"><span class="dot ${forecastStatus(p.forecast_percent)}"></span>${formatValue(p.forecast_percent, "percent")}</span>
-      ${delta ? html`<span class="p" title="${delta}">${delta}</span>` : ""}</span>`;
+      ${formattedDelta ? html`<span class="p" title="${formattedDelta}">${formattedDelta}</span>` : ""}</span>`;
   }
   return html`<span class="plan-cell"><span class="v">${formatValue(p.execution_percent, "percent")}</span>
     <span class="mini-track"><i style="--w:${clamp(p.execution_percent)}%"></i></span></span>`;
