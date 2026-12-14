@@ -19,6 +19,19 @@
 .rec-status { color: var(--text-2); font-size: 13px; }
 .rec-date-count { display: block; color: var(--text-2); font-size: 12px; font-weight: 400; }
 .rec-copy-fallback { width: 100%; min-height: 95px; }
+@media (min-width: 681px) {
+  .view-page:has(> .recognition) { padding-block: 24px 6px; }
+  .rec-head { margin-bottom: 14px; }
+  .recognition .rec-run-status { margin: 0 0 6px; }
+  .rec-list { margin-bottom: 0; }
+  .rec-list article { padding-block: 12px; }
+  .rec-results { gap: 5px; }
+}
+@media (min-width: 981px) and (max-height: 800px) {
+  .view-page:has(> .recognition) { padding-top: 20px; }
+  .rec-list article { padding-block: 9px; }
+  .rec-role strong, .rec-date-count { line-height: 1.35; }
+}
 @media (min-width: 981px) {
   .topbar { gap: 18px; }
   .topbar .tab { padding-inline: 8px; }

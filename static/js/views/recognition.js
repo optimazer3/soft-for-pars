@@ -16,10 +16,14 @@ const statusText = {
 const displayDate = (date) => date.slice(0, 10).split("-").reverse().join(".");
 const weekEnd = (start) => new Date(Date.parse(start) + 6 * 86400000).toISOString();
 
-export function formatDates({ dates, span }, weekStart, weekEnd) {
+export function formatDates({ dates, span }, weekStart, weekEnd, short = false) {
   if (!dates.length) return "";
   const full = weekStart.slice(0, 7) !== weekEnd.slice(0, 7);
-  const days = dates.map(date => full ? displayDate(date) : Number(date.slice(-2)));
+  const days = dates.map(date => {
+    if (!full) return Number(date.slice(-2));
+    const formatted = displayDate(date);
+    return short ? formatted.slice(0, 5) : formatted;
+  });
   return `${days.join(", ")} (за ${plural(span, "день", "дня", "дней")})`;
 }
 
@@ -37,7 +41,8 @@ function paint(root, { projects, enabled, weeks, week_start: start, week_end: en
       const value = formatDates(result[key], start, end);
       const line = value && `${name}/${label}/${value}`;
       if (line) lines.push(line);
-      return `<div class="rec-role"><span>${label}</span><strong>${esc(value) || "Нет записей"}
+      const visibleDates = formatDates(result[key], start, end, true);
+      return `<div class="rec-role"><span>${label}</span><strong>${esc(visibleDates) || "Нет записей"}
         ${line ? `<small class="rec-date-count">${plural(result[key].dates.length, "дата", "даты", "дат")} к распознаванию</small>` : ""}</strong>
         ${line ? `<button type="button" class="btn btn-ghost btn-sm rec-copy" data-copy-text="${esc(line)}"
           title="Скопировать строку" aria-label="Скопировать строку: ${esc(name)}, ${label}">
