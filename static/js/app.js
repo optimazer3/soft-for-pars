@@ -3,6 +3,7 @@ import { api, clearListReads } from "./api.js";
 import { calendarDay, fmtTime, moveIndicator, plural, toast } from "./ui.js";
 import * as dashboard from "./views/dashboard.js";
 import * as clients from "./views/clients.js";
+import * as recognition from "./views/recognition.js";
 import * as clientForm from "./views/client-form.js";
 import * as clientDetail from "./views/client-detail.js";
 import * as settings from "./views/settings.js";
@@ -12,6 +13,7 @@ import { clearReportDetails } from "./report-details.js";
 import { reportDay } from "./report-date.js";
 
 const ROUTES = [
+  [/^#\/recognition$/, recognition, "recognition"],
   [/^#\/?(dashboard)?$/, dashboard, "dashboard"],
   [/^#\/clients$/, clients, "clients"],
   [/^#\/clients\/new$/, clientForm, "new"],

@@ -159,10 +159,18 @@ MIGRATIONS = [
         EXECUTE 'ALTER TABLE {SCHEMA_NAME}.clients ALTER COLUMN password_enc DROP NOT NULL';
       END IF;
     END $$""",
+    """CREATE TABLE IF NOT EXISTS app.recognition_reports (
+        client_id bigint NOT NULL REFERENCES app.clients(id) ON DELETE CASCADE,
+        slot date NOT NULL,
+        host text NOT NULL,
+        checked_at timestamptz NOT NULL DEFAULT now(),
+        result jsonb,
+        PRIMARY KEY (client_id, slot)
+    )""",
     # Lock the tables down for Supabase API roles (no-op on plain Postgres).
     *(f"ALTER TABLE {SCHEMA_NAME}.{t} ENABLE ROW LEVEL SECURITY" for t in (
         "clients", "snapshots", "settings", "users", "sessions", "events", "daily_signals", "metric_overrides",
-        "historical_reports", "detail_reports",
+        "historical_reports", "detail_reports", "recognition_reports",
     )),
     f"""
     DO $$

@@ -25,6 +25,7 @@ from .local_time import FIRST_SYNC
 from .metrics import MetricOverrides, display_snapshot, needs_report, summary_snapshot
 from .optimizer import OptimizerError, normalize_base_url
 from .scheduler import next_slot, scheduler_loop
+from . import recognition
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -43,8 +44,11 @@ async def lifespan(_: FastAPI):
                "WHERE last_status = 'running'")
     db.prune_snapshots(int(db.get_settings().get("snapshot_retention_days") or 7))
     task = asyncio.create_task(scheduler_loop())
+    weekly = asyncio.create_task(recognition.run_loop())
     yield
     task.cancel()
+    weekly.cancel()
+    await asyncio.gather(task, weekly, return_exceptions=True)
     await collector.close()
     db.close()
 
@@ -316,6 +320,11 @@ async def sync_all(request: Request):
 @app.get("/api/sync/status")
 def sync_status():
     return collector.status()
+
+
+@app.get("/api/recognition")
+def recognition_report():
+    return recognition.report(db.now())
 
 
 # ---------- dashboard ----------

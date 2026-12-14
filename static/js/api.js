@@ -94,6 +94,7 @@ export const admin = {
 };
 
 export const api = {
+  recognition: () => request("GET", "/api/recognition"),
   me: () => request("GET", "/api/auth/me"),
   login: (body) => request("POST", "/api/auth/login", body),
   logout: () => request("POST", "/api/auth/logout"),
