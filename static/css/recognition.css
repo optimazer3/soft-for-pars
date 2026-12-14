@@ -1,6 +1,6 @@
 .recognition { max-width: 1030px; margin: auto; }
 .rec-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
-.recognition p, .rec-role span, .recognition time { color: var(--text-2); font-size: 13px; }
+.recognition p, .rec-role > span, .recognition time { color: var(--text-2); font-size: 13px; }
 .recognition p { margin-top: 8px; }
 .rec-list { background: var(--surface-1); border-radius: 16px; border: 1px solid var(--line); margin-bottom: 16px; }
 .rec-list article { display: grid; grid-template-columns: minmax(170px, 26%) 1fr; gap: 7px 16px; padding: 18px 22px; align-items: center; }
@@ -8,12 +8,13 @@
 .rec-results { display: grid; justify-items: start; gap: 7px; }
 .rec-list h2 { font-size: 16px; margin-bottom: 4px; }
 .recognition time { font-variant-numeric: tabular-nums; }
-.rec-role { display: grid; grid-template-columns: 126px 1fr; align-items: baseline; width: 100%; }
-.rec-role span::first-letter { text-transform: uppercase; }
-.rec-role strong { font-weight: 550; font-variant-numeric: tabular-nums; }
+.rec-role { display: grid; grid-template-columns: 126px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; min-height: 32px; }
+.rec-role > span::first-letter { text-transform: uppercase; }
+.rec-role strong { font-weight: 550; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rec-copy { gap: 6px; }
 .rec-status, .rec-preliminary { color: var(--text-2); font-size: 13px; }
 .rec-preliminary { display: block; margin-top: 4px; }
-.recognition textarea { width: 100%; min-height: 180px; }
+.rec-copy-fallback { width: 100%; min-height: 95px; }
 @media (min-width: 981px) {
   .topbar { gap: 18px; }
   .topbar .tab { padding-inline: 8px; }
@@ -23,10 +24,14 @@
 @media (max-width: 680px) {
   .rec-list article { grid-template-columns: 1fr; padding: 16px; }
   .rec-list header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; justify-content: space-between; }
-  .rec-role { grid-template-columns: 110px 1fr; }
+  .rec-role { grid-template-columns: 102px minmax(0, 1fr) auto; }
   .topbar { gap: 6px; padding-inline: 8px; }
   .topbar .sync-box { gap: 3px; }
   .topbar .tab { padding-inline: 7px; }
+}
+@media (max-width: 520px) {
+  .rec-copy { width: 32px; padding: 0; justify-content: center; }
+  .rec-copy span { display: none; }
 }
 @media (max-width: 365px) {
   .topbar .brand { display: none; }

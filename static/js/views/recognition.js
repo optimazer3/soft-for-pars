@@ -1,5 +1,5 @@
 import { api } from "../api.js";
-import { esc, plural, toast } from "../ui.js";
+import { esc, icon, plural, toast } from "../ui.js";
 
 const roles = { doctors: "врачи", consultants: "консультанты" };
 const statusText = {
@@ -29,8 +29,12 @@ function paint(root, { projects, enabled, week_start: start, week_end: end }) {
     const showStatus = status !== "ready";
     const rows = result ? Object.entries(roles).map(([key, label]) => {
       const value = formatDates(result[key], start, end);
-      if (value) lines.push(`${name}/${label}/${value}`);
-      return `<div class="rec-role"><span>${label}</span><strong>${esc(value) || "Нет записей"}</strong></div>`;
+      const line = value && `${name}/${label}/${value}`;
+      if (line) lines.push(line);
+      return `<div class="rec-role"><span>${label}</span><strong>${esc(value) || "Нет записей"}</strong>
+        ${line ? `<button type="button" class="btn btn-ghost btn-sm rec-copy" data-copy-text="${esc(line)}"
+          title="Скопировать строку" aria-label="Скопировать строку: ${esc(name)}, ${label}">
+          ${icon("copy")}<span>Скопировать</span></button>` : ""}</div>`;
     }).join("") : "";
     const message = showStatus ? `<small role="status" class="${loading ? "report-loading" : "rec-status"}">${esc(statusText[status])}</small>` : "";
     if (lines.length) groups.push(lines.join("\n"));
@@ -42,21 +46,26 @@ function paint(root, { projects, enabled, week_start: start, week_end: end }) {
   root.innerHTML = `<section class="recognition">
     <div class="rec-head"><div><h1>Распознавание</h1>
     <p>Неделя <strong>${displayDate(start)} — ${displayDate(end)}</strong></p>
-    <p>Имидж — предварительно в воскресенье. Итоги по всем проектам — в понедельник. Сбор в 11:00 по Самаре.</p>
     ${enabled === false ? '<p>Автосбор отключён в настройках.</p>' : ""}</div>
-    <button class="btn btn-primary" ${groups.length ? "" : "disabled"}>Скопировать список</button></div>
+    <button type="button" class="btn btn-primary" data-copy-text="${esc(groups.join("\n\n"))}"
+      ${groups.length ? "" : "disabled"}>Скопировать список</button></div>
     <div class="rec-list">${cards}</div>
-    <p>В скобках — календарные дни от первой нужной записи до воскресенья включительно. В предварительном списке Имиджа — до субботы.</p>
   </section>`;
-  root.querySelector("button").onclick = async () => {
+  root.querySelector(".recognition").onclick = async (event) => {
+    const button = event.target.closest("button[data-copy-text]");
+    if (!button || button.disabled) return;
+    const text = button.dataset.copyText;
     try {
-      await navigator.clipboard.writeText(groups.join("\n\n"));
-      toast("success", "Список скопирован");
+      await navigator.clipboard.writeText(text);
+      toast("success", button.classList.contains("rec-copy") ? "Строка скопирована" : "Список скопирован");
     } catch {
-      const field = root.querySelector("textarea") || document.createElement("textarea");
+      const anchor = button.closest(".rec-role, .rec-head");
+      const field = root.querySelector(".rec-copy-fallback") || document.createElement("textarea");
+      field.className = "rec-copy-fallback";
       field.readOnly = true;
-      field.value = groups.join("\n\n");
-      root.querySelector(".rec-head").after(field);
+      field.setAttribute("aria-label", "Текст для копирования");
+      field.value = text;
+      anchor.after(field);
       field.select();
       toast("info", "Скопируйте выделенный текст");
     }
