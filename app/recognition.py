@@ -12,6 +12,7 @@ from .local_time import SAMARA
 from .optimizer import ServerBusyError
 
 log = logging.getLogger(__name__)
+REPORT_VERSION = 2
 # Order in the operator's list. Offset from Sunday, 11:00 Samara.
 PROJECTS = (
     ("imoptika.optmzr.ru", "Имидж", 0),
@@ -41,9 +42,9 @@ def summarize(assignments: list, start: date, through: date) -> dict:
         state = row.get("analysis_state")
         if state is None:
             state = ("analyzed" if row["processed"] else "queued") if uploaded else "no_audio"
-        if state and state != "queued":
+        if state == "analyzed":
             cutoff[role] = max(cutoff[role], day)
-        elif uploaded:
+        elif state == "queued" and uploaded:
             candidates[role].add(day)
 
     result = {}
@@ -62,7 +63,7 @@ def latest_sunday_slot(now: datetime) -> datetime:
 
 
 def projects(now, sunday, enabled):
-    start = sunday.date() - timedelta(days=6)
+    start = (sunday.date() - timedelta(days=6)).isoformat()
     monday = sunday + timedelta(days=1)
     rows = db.query("""
         SELECT c.id, c.base_url, c.enabled, r.slot, r.host, r.checked_at, r.result
@@ -86,7 +87,7 @@ def projects(now, sunday, enabled):
                           and r["slot"] == slot.date() and r["host"] == host), None)
             if saved:
                 report = saved["result"] or {}
-                if report.get("week_start") == start.isoformat():
+                if report.get("week_start") == start and report.get("version") == REPORT_VERSION:
                     if "doctors" in report:
                         item.update(result=report, status="ready")
                     elif enabled:
@@ -94,7 +95,8 @@ def projects(now, sunday, enabled):
             if offset == 0 and not preliminary and item["status"] != "ready":
                 previous = next((r["result"] for r in rows if r["id"] == client["id"]
                                  and r["slot"] == sunday.date() and r["host"] == host), None)
-                if previous and previous.get("week_start") == start.isoformat() and "doctors" in previous:
+                if (previous and previous.get("week_start") == start
+                        and previous.get("version") == REPORT_VERSION and "doctors" in previous):
                     item.update(result=previous, preliminary=True)
             elif preliminary and item["status"] == "ready":
                 item["preliminary"] = True
@@ -132,6 +134,7 @@ async def collect(now):
             log.warning("Badge history failed for %s: %s", item["host"], type(exc).__name__)
             result = {"status": "error"}
         result["week_start"] = start.isoformat()
+        result["version"] = REPORT_VERSION
         await asyncio.to_thread(db.execute, """
             INSERT INTO app.recognition_reports (client_id, slot, host, result)
             VALUES (%s, %s, %s, %s)
@@ -139,6 +142,7 @@ async def collect(now):
                 checked_at=now(), host=excluded.host, result=excluded.result
             WHERE recognition_reports.host <> excluded.host
                OR recognition_reports.result->>'week_start' IS DISTINCT FROM excluded.result->>'week_start'
+               OR recognition_reports.result->'version' IS DISTINCT FROM excluded.result->'version'
                OR recognition_reports.result ? 'status'
         """, (item["id"], slot, item["host"], Jsonb(result)))
         log.info("Recognition %s for %s: %s", slot, item["host"], result.get("status", "ready"))

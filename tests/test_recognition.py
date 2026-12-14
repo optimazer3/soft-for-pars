@@ -12,20 +12,44 @@ def row(day, state="queued", role="Врач"):
 
 class RecognitionTests(unittest.IsolatedAsyncioTestCase):
     def test_cutoff_and_distinct_dates(self):
-        rows = [row(13), row(11), row(12, "no_audio"), row(12), row(13), row(14),
-                row(10, role="CONSULTANT"), row(13, role="Консультант"),
-                row(9, "no_dialogs", "Консультант"), row(8, role="Консультант")]
+        rows = [row(7), row(8), row(9, "analyzed"), row(9), row(10), row(11, "no_audio"),
+                row(12, "no_dialogs"), row(13), row(13), row(14),
+                row(7, "analyzed", "Консультант"), row(8, "no_audio", "Консультант"),
+                row(8, role="CONSULTANT")]
         result = rec.summarize(rows, date(2026, 12, 7), date(2026, 12, 13))
-        self.assertEqual(result["doctors"], {"dates": ["2026-12-13"], "span": 1})
-        self.assertEqual(result["consultants"], {"dates": ["2026-12-10", "2026-12-13"], "span": 4})
+        self.assertEqual(result["doctors"], {"dates": ["2026-12-10", "2026-12-13"], "span": 4})
+        self.assertEqual(result["consultants"], {"dates": ["2026-12-08"], "span": 6})
 
     def test_history_only(self):
         for state in ("analyzed", "low_speech", "all_filtered", "stt_error", "not_processed"):
-            rows = [row(9), row(10, state), dict(row(11), return_date=None),
-                    dict(row(12), audio_uploaded=False), dict(row(13, None), processed=False)]
-            result = rec.summarize(rows, date(2026, 12, 7), date(2026, 12, 13))
-            self.assertEqual(result["doctors"], {"dates": ["2026-12-13"], "span": 1})
-            self.assertEqual(result["consultants"]["dates"], [])
+            with self.subTest(state=state):
+                rows = [row(8), dict(row(8, None), processed=True), row(9), row(10, state),
+                        dict(row(11), return_date=None), dict(row(12), audio_uploaded=False),
+                        dict(row(13, None), processed=False)]
+                result = rec.summarize(rows, date(2026, 12, 7), date(2026, 12, 13))
+                dates = ["2026-12-13"] if state == "analyzed" else ["2026-12-09", "2026-12-13"]
+                self.assertEqual(result["doctors"]["dates"], dates)
+                self.assertEqual(result["consultants"]["dates"], [])
+
+    @patch.object(rec.db, "execute")
+    @patch.object(rec.db, "query")
+    @patch.object(rec.collector, "report_client", new_callable=AsyncMock)
+    async def test_report_with_old_cutoff_is_recalculated(self, login, query, execute):
+        sunday = datetime(2026, 12, 13, 11, tzinfo=rec.SAMARA)
+        monday = sunday + timedelta(days=1)
+        host = rec.PROJECTS[0][0]
+        old = {"week_start": "2026-12-07", "doctors": {"dates": [], "span": 0}}
+        query.return_value = [dict(id=1, base_url="https://" + host, enabled=True,
+                                   slot=monday.date(), host=host, checked_at=monday, result=old)]
+        login.return_value.host = host
+        login.return_value._get_json.return_value = {
+            "assignments": [row(7, "analyzed"), row(8), row(8, "no_audio")],
+        }
+        self.assertEqual(next(rec.projects(monday, sunday, True))["status"], "pending")
+        await rec.collect(monday)
+        refreshed = execute.call_args.args[1][-1].obj
+        self.assertEqual(refreshed["version"], rec.REPORT_VERSION)
+        self.assertEqual(refreshed["doctors"], {"dates": ["2026-12-08"], "span": 6})
 
     @patch.object(rec.db, "query")
     def test_schedule(self, query):
