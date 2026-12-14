@@ -5,13 +5,14 @@
 .rec-list { background: var(--surface-1); border-radius: 16px; border: 1px solid var(--line); margin-bottom: 16px; }
 .rec-list article { display: grid; grid-template-columns: minmax(170px, 26%) 1fr; gap: 7px 16px; padding: 18px 22px; align-items: center; }
 .rec-list article + article { border-top: 1px solid var(--line); }
-.rec-list header { grid-row: span 2; }
+.rec-results { display: grid; justify-items: start; gap: 7px; }
 .rec-list h2 { font-size: 16px; margin-bottom: 4px; }
 .recognition time { font-variant-numeric: tabular-nums; }
-.rec-role { display: grid; grid-template-columns: 126px 1fr; align-items: baseline; }
+.rec-role { display: grid; grid-template-columns: 126px 1fr; align-items: baseline; width: 100%; }
 .rec-role span::first-letter { text-transform: uppercase; }
 .rec-role strong { font-weight: 550; font-variant-numeric: tabular-nums; }
-.recognition .rec-status { grid-row: span 2; margin: 0; }
+.rec-status, .rec-preliminary { color: var(--text-2); font-size: 13px; }
+.rec-preliminary { display: block; margin-top: 4px; }
 .recognition textarea { width: 100%; min-height: 180px; }
 @media (min-width: 981px) {
   .topbar { gap: 18px; }
