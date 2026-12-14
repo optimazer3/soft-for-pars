@@ -25,7 +25,7 @@ from .local_time import FIRST_SYNC
 from .metrics import MetricOverrides, display_snapshot, needs_report, summary_snapshot
 from .optimizer import OptimizerError, normalize_base_url
 from .scheduler import next_slot, scheduler_loop
-from . import recognition
+from . import recognition, recognition_expenses
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -324,11 +324,12 @@ def sync_status():
 
 
 @app.get("/api/recognition")
-def recognition_report(week: date | None = None):
+def recognition_report(request: Request, week: date | None = None):
     now = db.now()
     if week is not None and week not in recognition.available_weeks(now):
         raise HTTPException(422, "Выберите неделю из архива")
-    return recognition.report(now, week)
+    return {**recognition.report(now, week),
+            "can_view_expenses": request.state.user["role"] == "admin"}
 
 
 @app.post("/api/recognition/refresh", status_code=202)
@@ -339,6 +340,16 @@ async def refresh_recognition(week: date):
     if state is None:
         raise HTTPException(409, "Данные распознавания уже обновляются")
     return state
+
+
+@app.get("/api/recognition/expenses")
+async def recognition_expense_report(request: Request, week: date):
+    if request.state.user["role"] != "admin":
+        raise HTTPException(403, "Расходы доступны администратору")
+    now = db.now()
+    if week not in recognition.available_weeks(now):
+        raise HTTPException(422, "Выберите неделю из архива")
+    return await recognition_expenses.weekly_expenses(week, now)
 
 
 # ---------- dashboard ----------

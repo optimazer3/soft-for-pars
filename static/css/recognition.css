@@ -1,9 +1,20 @@
-.recognition { max-width: 1030px; margin: auto; }
+.recognition { max-width: 1030px; margin: auto; scroll-margin-top: calc(var(--topbar-height) + 10px); }
+.recognition [hidden] { display: none; }
 .rec-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
 .rec-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .rec-week { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
 .rec-controls .select { color: var(--text); max-width: 100%; }
-.rec-run-status { margin-bottom: 12px; }
+.rec-stage { overflow: clip; }
+.rec-pager { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; min-height: 28px; padding-top: 3px; }
+.rec-pager .btn { height: 25px; padding-inline: 8px; }
+.rec-pager .report-loading { margin-top: 0; }
+.rec-run-status { margin-inline-end: auto; color: var(--text-2); }
+.rec-run-status.report-loading { color: var(--accent); }
+.rec-period { margin-inline-end: auto; color: var(--text-2); }
+.rec-expenses .rec-expense-amount { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.rec-expense-amount span { color: var(--text-2); font-size: 13px; }
+.rec-expense-amount strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.rec-expense-message { padding: 18px 22px; }
 .recognition p, .rec-role > span, .recognition time { color: var(--text-2); font-size: 13px; }
 .recognition p { margin-top: 8px; }
 .rec-list { background: var(--surface-1); border-radius: 16px; border: 1px solid var(--line); margin-bottom: 16px; }
@@ -22,14 +33,13 @@
 @media (min-width: 681px) {
   .view-page:has(> .recognition) { padding-block: 24px 6px; }
   .rec-head { margin-bottom: 14px; }
-  .recognition .rec-run-status { margin: 0 0 6px; }
   .rec-list { margin-bottom: 0; }
-  .rec-list article { padding-block: 12px; }
+  .rec-list article { padding-block: 12px; min-height: 108px; }
   .rec-results { gap: 5px; }
 }
 @media (min-width: 981px) and (max-height: 800px) {
-  .view-page:has(> .recognition) { padding-top: 20px; }
-  .rec-list article { padding-block: 9px; }
+  .view-page:has(> .recognition) { padding-top: 14px; }
+  .rec-list article { padding-block: 8px; min-height: 92px; }
   .rec-role strong, .rec-date-count { line-height: 1.35; }
 }
 @media (min-width: 981px) {

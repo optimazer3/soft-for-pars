@@ -96,6 +96,8 @@ export const admin = {
 export const api = {
   recognition: (week) => request("GET", `/api/recognition?${qs({ week })}`),
   refreshRecognition: (week) => request("POST", `/api/recognition/refresh?${qs({ week })}`),
+  recognitionExpenses: (week, signal) =>
+    request("GET", `/api/recognition/expenses?${qs({ week })}`, undefined, { signal }),
   me: () => request("GET", "/api/auth/me"),
   login: (body) => request("POST", "/api/auth/login", body),
   logout: () => request("POST", "/api/auth/logout"),
