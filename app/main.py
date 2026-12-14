@@ -49,6 +49,7 @@ async def lifespan(_: FastAPI):
     task.cancel()
     weekly.cancel()
     await asyncio.gather(task, weekly, return_exceptions=True)
+    await recognition.stop_manual()
     await collector.close()
     db.close()
 
@@ -323,8 +324,21 @@ def sync_status():
 
 
 @app.get("/api/recognition")
-def recognition_report():
-    return recognition.report(db.now())
+def recognition_report(week: date | None = None):
+    now = db.now()
+    if week is not None and week not in recognition.available_weeks(now):
+        raise HTTPException(422, "Выберите неделю из архива")
+    return recognition.report(now, week)
+
+
+@app.post("/api/recognition/refresh", status_code=202)
+async def refresh_recognition(week: date):
+    if week not in recognition.available_weeks(db.now()):
+        raise HTTPException(422, "Выберите неделю из архива")
+    state = recognition.start_manual(week)
+    if state is None:
+        raise HTTPException(409, "Данные распознавания уже обновляются")
+    return state
 
 
 # ---------- dashboard ----------

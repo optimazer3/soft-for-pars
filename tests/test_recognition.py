@@ -47,7 +47,7 @@ class RecognitionTests(unittest.IsolatedAsyncioTestCase):
         }
         self.assertEqual(next(rec.projects(monday, sunday, True))["status"], "pending")
         await rec.collect(monday)
-        refreshed = execute.call_args.args[1][-1].obj
+        refreshed = execute.call_args.args[1][4].obj
         self.assertEqual(refreshed["version"], rec.REPORT_VERSION)
         self.assertEqual(refreshed["doctors"], {"dates": ["2026-12-08"], "span": 6})
 
@@ -76,8 +76,8 @@ class RecognitionTests(unittest.IsolatedAsyncioTestCase):
         query.return_value = [client, dict(client, id=2, base_url="https://odv.optmzr.ru")]
         await rec.collect(sunday)
         execute.assert_called_once()
-        self.assertEqual(execute.call_args.args[1][-1].obj["doctors"]["span"], 2)
-        draft = execute.call_args.args[1][-1].obj
+        self.assertEqual(execute.call_args.args[1][4].obj["doctors"]["span"], 2)
+        draft = execute.call_args.args[1][4].obj
         self.assertEqual(draft["doctors"]["dates"], ["2026-12-11"])
         client.update(slot=sunday.date(), host=host, checked_at=sunday, result=draft)
         await rec.collect(sunday + timedelta(hours=1))
@@ -88,7 +88,7 @@ class RecognitionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(pending["preliminary"])
         self.assertEqual(pending["result"], draft)
         await rec.collect(monday)
-        final = execute.call_args.args[1][-1].obj
+        final = execute.call_args.args[1][4].obj
         self.assertEqual(final["doctors"], {"dates": ["2026-12-11", "2026-12-13"], "span": 3})
 
     def test_calendar_week_crossing_month(self):
@@ -102,6 +102,61 @@ class RecognitionTests(unittest.IsolatedAsyncioTestCase):
         })
 
     @patch.object(rec.db, "execute")
+    def test_retention_moves_at_monday_midnight_samara(self, execute):
+        monday = datetime(2026, 12, 13, 20, tzinfo=timezone.utc)
+        before = rec.available_weeks(monday - timedelta(seconds=1))
+        after = rec.available_weeks(monday)
+        self.assertEqual(before[0], date(2026, 12, 7))
+        self.assertEqual(after, [date(2026, 12, 14), date(2026, 12, 7), date(2026, 11, 30),
+                                 date(2026, 11, 23), date(2026, 11, 16)])
+        rec.prune_reports(after[-1])
+        self.assertIn("slot <= %s", execute.call_args.args[0])
+        self.assertEqual(execute.call_args.args[1], (date(2026, 11, 16),))
+
+    @patch.object(rec.db, "execute")
+    @patch.object(rec.db, "query")
+    @patch.object(rec.db, "now")
+    @patch.object(rec.collector, "report_client", new_callable=AsyncMock)
+    async def test_manual_refresh_before_scheduled_run(self, login, now, query, execute):
+        week = date(2026, 12, 7)
+        wednesday = datetime(2026, 12, 9, 15, tzinfo=rec.SAMARA)
+        now.return_value = wednesday
+        host = rec.PROJECTS[2][0]
+        client = dict(id=1, base_url="https://" + host, enabled=True, slot=None)
+        query.return_value = [client]
+        login.return_value.host = host
+        login.return_value._get_json.return_value = {"assignments": [row(8), row(9), row(10)]}
+        state = {"running": True, "updated": 0, "failed": 0}
+        await rec.collect_manually(week, state)
+        params = execute.call_args.args[1]
+        result = params[4].obj
+        self.assertEqual(params[1], date(2026, 12, 14))
+        self.assertTrue(params[5])
+        self.assertTrue(result["preliminary"])
+        self.assertEqual(result["doctors"], {"dates": ["2026-12-08", "2026-12-09"], "span": 2})
+        self.assertEqual(state, {"running": False, "updated": 1, "failed": 0})
+
+        client.update(slot=params[1], host=host, checked_at=wednesday, result=result)
+        sunday = datetime(2026, 12, 13, 11, tzinfo=rec.SAMARA)
+        monday = sunday + timedelta(days=1)
+        self.assertEqual(list(rec.projects(wednesday, sunday, False))[2]["status"], "ready")
+        scheduled = list(rec.projects(monday, sunday, True))[2]
+        self.assertEqual(scheduled["status"], "pending")
+        self.assertEqual(scheduled["result"], result)
+        await rec.collect(monday)
+        self.assertEqual(execute.call_args.args[1][4].obj["through"], "2026-12-13")
+
+    @patch.object(rec.db, "execute")
+    @patch.object(rec.collector, "report_client", new_callable=AsyncMock)
+    async def test_failed_manual_attempt_preserves_saved_result(self, login, execute):
+        login.side_effect = rec.ServerBusyError("temporarily unavailable")
+        slot = datetime(2026, 12, 14, 11, tzinfo=rec.SAMARA)
+        item = {"id": 1, "host": rec.PROJECTS[0][0], "slot": slot}
+        self.assertFalse(await rec.refresh_project(item, date(2026, 12, 7), date(2026, 12, 13),
+                                                   slot, manual=True))
+        execute.assert_not_called()
+
+    @patch.object(rec.db, "execute")
     @patch.object(rec.db, "query")
     @patch.object(rec.collector, "report_client", new_callable=AsyncMock)
     async def test_unavailable_optimizer_is_retried(self, login, query, execute):
@@ -111,7 +166,7 @@ class RecognitionTests(unittest.IsolatedAsyncioTestCase):
         query.return_value = [client]
         login.side_effect = rec.ServerBusyError("temporarily unavailable")
         await rec.collect(sunday)
-        record = execute.call_args.args[1][-1].obj
+        record = execute.call_args.args[1][4].obj
         self.assertEqual(record["status"], "loading")
         client.update(slot=sunday.date(), host=host, checked_at=sunday, result=record)
         await rec.collect(sunday + timedelta(minutes=1))

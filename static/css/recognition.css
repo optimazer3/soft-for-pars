@@ -1,5 +1,9 @@
 .recognition { max-width: 1030px; margin: auto; }
 .rec-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+.rec-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.rec-week { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+.rec-controls .select { color: var(--text); max-width: 100%; }
+.rec-run-status { margin-bottom: 12px; }
 .recognition p, .rec-role > span, .recognition time { color: var(--text-2); font-size: 13px; }
 .recognition p { margin-top: 8px; }
 .rec-list { background: var(--surface-1); border-radius: 16px; border: 1px solid var(--line); margin-bottom: 16px; }
@@ -12,8 +16,8 @@
 .rec-role > span::first-letter { text-transform: uppercase; }
 .rec-role strong { font-weight: 550; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .rec-copy { gap: 6px; }
-.rec-status, .rec-preliminary { color: var(--text-2); font-size: 13px; }
-.rec-preliminary { display: block; margin-top: 4px; }
+.rec-status { color: var(--text-2); font-size: 13px; }
+.rec-date-count { display: block; color: var(--text-2); font-size: 12px; font-weight: 400; }
 .rec-copy-fallback { width: 100%; min-height: 95px; }
 @media (min-width: 981px) {
   .topbar { gap: 18px; }
@@ -30,6 +34,8 @@
   .topbar .tab { padding-inline: 7px; }
 }
 @media (max-width: 520px) {
+  .rec-week { width: 100%; flex-wrap: wrap; }
+  .rec-controls .btn { padding-inline: 9px; font-size: 13px; }
   .rec-copy { width: 32px; padding: 0; justify-content: center; }
   .rec-copy span { display: none; }
 }
