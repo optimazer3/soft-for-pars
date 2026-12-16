@@ -31,6 +31,11 @@ ROLES = {"врач": "doctors", "doctor": "doctors",
          "консультант": "consultants", "consultant": "consultants"}
 
 
+def summarize_dates(dates: list[date], through: date) -> dict:
+    return {"dates": [day.isoformat() for day in dates],
+            "span": (through - dates[0]).days + 1 if dates else 0}
+
+
 def summarize(assignments: list, start: date, through: date) -> dict:
     candidates = {"doctors": set(), "consultants": set()}
     cutoff = dict.fromkeys(candidates, date.min)
@@ -55,8 +60,7 @@ def summarize(assignments: list, start: date, through: date) -> dict:
     result = {}
     for role, days in candidates.items():
         dates = sorted(day for day in days if day > cutoff[role])
-        result[role] = {"dates": [day.isoformat() for day in dates],
-                        "span": (through - dates[0]).days + 1 if dates else 0}
+        result[role] = summarize_dates(dates, through)
     return result
 
 
@@ -82,8 +86,22 @@ def collection_sundays(now: datetime) -> tuple[datetime, ...]:
     return (latest,)
 
 
+def saved_period(row: dict) -> tuple[date, date]:
+    result = row["result"]
+    stored_through = (date.fromisoformat(result["through"]) if "through" in result
+                      else row["slot"] - timedelta(days=1))
+    yesterday = row["checked_at"].astimezone(SAMARA).date() - timedelta(days=1)
+    return stored_through, min(stored_through, yesterday)
+
+
+def saved_report_rank(row: dict) -> tuple:
+    stored_through, through = saved_period(row)
+    return through, stored_through == through, row["checked_at"]
+
+
 def projects(now, sunday, enabled):
-    start = (sunday.date() - timedelta(days=6)).isoformat()
+    start = sunday.date() - timedelta(days=6)
+    week_key = start.isoformat()
     monday = sunday + timedelta(days=1)
     wednesday = sunday - timedelta(days=4)
     rows = db.query("""
@@ -108,7 +126,7 @@ def projects(now, sunday, enabled):
             reports = {}
             for row in rows:
                 report = row["result"] if row["id"] == client["id"] and row.get("host") == host else None
-                if report and report.get("week_start") == start and report.get("version") == REPORT_VERSION:
+                if report and report.get("week_start") == week_key and report.get("version") == REPORT_VERSION:
                     reports[row["slot"]] = row
             scheduled = reports.get(slot.date())
             if slot <= now:
@@ -124,13 +142,17 @@ def projects(now, sunday, enabled):
             # Keep displaying the best available result while the scheduled refresh is pending.
             successful = [row for row in reports.values() if "doctors" in row["result"]]
             if successful:
-                saved = max(successful, key=lambda row: (
-                    row["result"].get("through", (row["slot"] - timedelta(days=1)).isoformat()),
-                    row["checked_at"],
-                ))
-                end = saved["result"].get("through", (saved["slot"] - timedelta(days=1)).isoformat())
-                item.update(result=saved["result"], result_through=end,
-                            preliminary=saved["result"].get("preliminary", saved["slot"] == sunday.date()))
+                saved = max(successful, key=saved_report_rank)
+                result = saved["result"]
+                stored_through, through = saved_period(saved)
+                if through < stored_through:
+                    # Older manual snapshots could include their collection day.
+                    result = {**result, "through": through.isoformat()}
+                    for role in ("doctors", "consultants"):
+                        days = [date.fromisoformat(day) for day in result[role]["dates"]]
+                        result[role] = summarize_dates([day for day in days if day <= through], through)
+                item.update(result=result, result_through=through.isoformat() if through >= start else None,
+                            preliminary=result.get("preliminary", saved["slot"] == sunday.date()))
                 if item["status"] == "waiting":
                     item["status"] = "ready"
         yield item
@@ -154,11 +176,14 @@ def report(now, week: date | None = None):
 async def refresh_project(item, start, through, now, manual=False):
     slot = item["slot"]
     try:
-        client = await collector.report_client(item["id"])
-        if client.host != item["host"]:
-            return False
-        data = await client._get_json("/api/badge-assignments", {"current_only": "false"})
-        result = summarize(data["assignments"], start, through)
+        assignments = []
+        if start <= through:
+            client = await collector.report_client(item["id"])
+            if client.host != item["host"]:
+                return False
+            data = await client._get_json("/api/badge-assignments", {"current_only": "false"})
+            assignments = data["assignments"]
+        result = summarize(assignments, start, through)
     except ServerBusyError:
         log.info("Optimizer unavailable during recognition collection for %s", item["host"])
         result = {"status": "loading"}
@@ -215,7 +240,8 @@ async def collect_manually(week: date, state: dict) -> None:
                 return
             end = week + timedelta(days=6)
             sunday = datetime.combine(end, time(11), SAMARA)
-            through = min(end, now.astimezone(SAMARA).date())
+            yesterday = now.astimezone(SAMARA).date() - timedelta(days=1)
+            through = min(end, yesterday)
             items = await asyncio.to_thread(lambda: list(projects(now, sunday, False)))
             for item in items:
                 if "id" not in item:

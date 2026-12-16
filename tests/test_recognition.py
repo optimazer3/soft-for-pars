@@ -192,7 +192,7 @@ class RecognitionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(params[1], date(2026, 12, 14))
         self.assertTrue(params[5])
         self.assertTrue(result["preliminary"])
-        self.assertEqual(result["doctors"], {"dates": ["2026-12-08", "2026-12-09"], "span": 2})
+        self.assertEqual(result["doctors"], {"dates": ["2026-12-08"], "span": 1})
         self.assertEqual(state, {"running": False, "updated": 1, "failed": 0})
 
         client.update(slot=params[1], host=host, checked_at=wednesday, result=result)
@@ -204,6 +204,24 @@ class RecognitionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(scheduled["result"], result)
         await rec.collect(monday)
         self.assertEqual(execute.call_args.args[1][4].obj["through"], "2026-12-13")
+
+    @patch.object(rec.db, "query")
+    def test_existing_manual_report_excludes_collection_day(self, query):
+        now = datetime(2026, 12, 16, 11, tzinfo=rec.SAMARA)
+        sunday = now + timedelta(days=4)
+        host = rec.PROJECTS[0][0]
+        old_report = {
+            "week_start": "2026-12-14", "version": rec.REPORT_VERSION,
+            "through": "2026-12-16", "preliminary": True,
+            "doctors": {"dates": ["2026-12-15", "2026-12-16"], "span": 2},
+            "consultants": {"dates": ["2026-12-15"], "span": 2},
+        }
+        query.return_value = [dict(id=1, base_url="https://" + host, enabled=True,
+                                   slot=date(2026, 12, 21), host=host, checked_at=now, result=old_report)]
+        project = next(rec.projects(now, sunday, True))
+        self.assertEqual(project["result_through"], "2026-12-15")
+        for role in ("doctors", "consultants"):
+            self.assertEqual(project["result"][role], {"dates": ["2026-12-15"], "span": 1})
 
     @patch.object(rec.db, "execute")
     @patch.object(rec.collector, "report_client", new_callable=AsyncMock)
