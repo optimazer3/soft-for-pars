@@ -46,20 +46,20 @@ const sep = html`<span class="sep">·</span>`;
 
 const columns = [
   { key: "name", label: "Клиент", weight: 183 },
-  { key: "_exec", label: "План продаж", weight: 73 },
+  { key: "_exec", label: "План\nпродаж", weight: 73 },
   { key: "_forecast", label: "Прогноз", weight: 91 },
   { key: "sales_amount", label: "Сумма заказов", weight: 119 },
   { key: "average_check", label: "Итого ср. чек", weight: 90 },
   { key: "selection_to_own_order", label: "Подбор → заказ", subtitle: "(наш)", title: metricLabel("selection_to_own_order"), weight: 99 },
-  { key: "vtl_orders_count", label: "Заказы ВТЛ", weight: 69 },
+  { key: "vtl_orders_count", label: "Заказы\nВТЛ", weight: 69 },
   { key: "_activity", label: "Активность", weight: 77 },
-  { key: "_tasks_prev", label: "Задачи · прош.", title: "Задачи прошлой недели", weight: 83 },
+  { key: "_tasks_prev", label: "Задачи ·\nпрош.", title: "Задачи прошлой недели", weight: 83 },
   { key: "_tasks", label: "Задачи · тек.", subtitle: "(наличие записей)", title: "Задачи этой недели (наличие записей)", weight: 98 },
-  { key: "_created", label: "Задач за день", title: "Задач поставлено за день", weight: 61 },
+  { key: "_created", label: "Задач\nза день", title: "Задач поставлено за день", weight: 61 },
   { key: "_signals", label: "Сигналы", title: "Сигналы · разобрано / всего", weight: 79 },
-  { key: "_analysis", label: "Задачи из анализа", title: "Задачи из анализа филиалов", weight: 71 },
+  { key: "_analysis", label: "Задачи из\nанализа", title: "Задачи из анализа филиалов", weight: 71 },
   { key: "_badges", label: "Бейджи", weight: 55 },
-  { key: "_date", label: "Данные актуальны на", weight: 85 },
+  { key: "_date", label: "Данные\nактуальны на", weight: 85 },
 ];
 const columnWeights = [...columns.map(c => c.weight), 32]; // Last column holds the refresh button.
 const totalWeight = columnWeights.reduce((sum, weight) => sum + weight, 0);
@@ -195,12 +195,12 @@ export async function render(root) {
       if (!list.length) return html`<div class="empty"><h3>Ничего не найдено</h3><p>Попробуйте изменить запрос</p></div>`;
       return html`<div class="panels">${list.map((c) => panel(c, !day || day === data.today))}</div>`;
     }
-    const th = ({ key, label, subtitle = "", title = label }) => {
+    const th = ({ key, label, subtitle = "", title = label.replace("\n", " ") }) => {
       const active = sort.key === key;
       const descending = sort.dir < 0;
       return html`<th scope="col" class="sortable ${active ? `sorted ${descending ? "desc" : ""}` : ""}" data-sort="${key}"
         ${active ? html`aria-sort="${descending ? "descending" : "ascending"}"` : ""}>
-        <button type="button" class="column-label" title="${title}" aria-label="${title}"><span>${label}</span>${subtitle ? html`<small>${subtitle}</small>` : ""}<span class="arrow" aria-hidden="true">▲</span></button>
+        <button type="button" class="column-label" title="${title}" aria-label="${title}"><span class="column-title">${label}<span class="arrow" aria-hidden="true"></span></span>${subtitle ? html`<small>${subtitle}</small>` : ""}</button>
       </th>`;
     };
     return html`${totalsPanel(data.clients)}
