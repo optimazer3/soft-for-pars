@@ -514,7 +514,7 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 }
 .grid.kpi-table :is(.cell-kpi, .plan-cell) { align-items: center; width: 100%; }
 .grid.kpi-table :is(.cell-kpi, .plan-cell) :is(.v, .p) { max-width: 100%; overflow: hidden; }
-.project-cell { display: flex; justify-content: flex-start; align-items: center; gap: 4px; }
+.project-cell { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
 .project-cell .icon-btn { flex: 0 0 auto; width: 26px; height: 26px; }
 .project-actions { display: flex; flex: 0 0 auto; flex-direction: column; }
 .project-actions .icon-btn { width: 26px; height: 19px; }

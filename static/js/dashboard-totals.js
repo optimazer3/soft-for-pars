@@ -22,6 +22,10 @@ function sumFields(entries, fields) {
 
 export function dashboardTotals(clients) {
   const snapshots = clients.map(({ snapshot }) => snapshot);
+  const meanKpi = (key) => ({
+    current: average(snapshots.map((snapshot) => snapshot?.kpi?.[key]?.current)),
+    plan: average(snapshots.map((snapshot) => snapshot?.kpi?.[key]?.plan)),
+  });
   const progress = snapshots.map((snapshot) => snapshot?.progress);
   const extras = snapshots.map((snapshot) => snapshot?.extras);
   const signalEntries = extras.map((entry) => entry?.signals).filter(Boolean);
@@ -34,8 +38,8 @@ export function dashboardTotals(clients) {
     forecast: average(progress.map((entry) => entry?.forecast_percent), true),
     forecastDelta: sum(progress.filter((entry) => Number(entry?.forecast_percent) !== 0).map(forecastDelta)),
     sales: sumFields(snapshots.map((snapshot) => snapshot?.kpi?.sales_amount), ["current", "plan"]),
-    averageCheck: average(snapshots.map((snapshot) => snapshot?.kpi?.average_check?.current)),
-    selectionToOwnOrder: average(snapshots.map((snapshot) => snapshot?.kpi?.selection_to_own_order?.current)),
+    averageCheck: meanKpi("average_check"),
+    selectionToOwnOrder: meanKpi("selection_to_own_order"),
     orders: sumFields(snapshots.map((snapshot) => snapshot?.kpi?.vtl_orders_count), ["current", "plan"]),
     activity: sumFields(extras.map((entry) => entry?.activity), ["prev_hours", "hours"]),
     previousTasks: sumFields(extras.map((entry) => entry?.tasks_prev), ["done", "total"]),

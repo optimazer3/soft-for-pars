@@ -110,8 +110,11 @@ function totalsPanel(clients) {
     <span class="dashboard-total-label">${label}</span>${value}
   </div>`;
   const averageTitle = "Среднее по проектам со значением, отличным от 0%";
-  const meanKpi = (key, value) => metric(metricLabel(key),
-    html`<span class="cell-kpi"><span class="v">${formatValue(value, metricKind(key))}</span></span>`,
+  const meanKpi = (key, { current, plan }) => metric(metricLabel(key),
+    html`<span class="cell-kpi">
+      <span class="v">${formatValue(current, metricKind(key))}</span>
+      <span class="p">план ${formatValue(plan, metricKind(key))}</span>
+    </span>`,
     `${metricLabel(key)} · среднее по проектам с данными`);
   return html`<section class="dashboard-totals" aria-label="Итого по всем проектам" tabindex="0">
     <div class="dashboard-totals-title">
