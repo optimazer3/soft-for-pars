@@ -122,6 +122,8 @@ export function summaryTiles(s, prev, start = 0, details = false) {
   let i = start;
   return [
     kpiTile("Итого сумма заказов", s.kpi?.sales_amount, "money", i++, prev?.kpi?.sales_amount?.current),
+    kpiTile("Итого ср. чек", s.kpi?.average_check, "money", i++, prev?.kpi?.average_check?.current),
+    kpiTile("% подбор → заказ (наш)", s.kpi?.selection_to_own_order, "percent", i++, prev?.kpi?.selection_to_own_order?.current),
     kpiTile("Заказы ВТЛ", s.kpi?.vtl_orders_count, "count", i++, prev?.kpi?.vtl_orders_count?.current),
     activityTile(x.activity, i++, px.activity ? px.activity.prev_hours ?? px.activity.hours : undefined),
     ratioTile("Задачи прошлой недели", x.tasks_prev, i++, { status: tasksStatus(x.tasks_prev), foot: weekLabel(x.tasks_prev),

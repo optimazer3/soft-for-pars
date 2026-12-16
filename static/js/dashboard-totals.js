@@ -10,8 +10,8 @@ function sum(values) {
   return known.length ? known.reduce((total, value) => total + value, 0) : null;
 }
 
-function averageNonZero(values) {
-  const known = numbers(values).filter((value) => value !== 0);
+function average(values, excludeZero = false) {
+  const known = numbers(values).filter((value) => !excludeZero || value !== 0);
   return known.length ? known.reduce((total, value) => total + value, 0) / known.length : null;
 }
 
@@ -30,10 +30,12 @@ export function dashboardTotals(clients) {
   if (signals && signalDay && signalEntries.every(({ day }) => day === signalDay)) signals.day = signalDay;
 
   return {
-    execution: averageNonZero(progress.map((entry) => entry?.execution_percent)),
-    forecast: averageNonZero(progress.map((entry) => entry?.forecast_percent)),
+    execution: average(progress.map((entry) => entry?.execution_percent), true),
+    forecast: average(progress.map((entry) => entry?.forecast_percent), true),
     forecastDelta: sum(progress.filter((entry) => Number(entry?.forecast_percent) !== 0).map(forecastDelta)),
     sales: sumFields(snapshots.map((snapshot) => snapshot?.kpi?.sales_amount), ["current", "plan"]),
+    averageCheck: average(snapshots.map((snapshot) => snapshot?.kpi?.average_check?.current)),
+    selectionToOwnOrder: average(snapshots.map((snapshot) => snapshot?.kpi?.selection_to_own_order?.current)),
     orders: sumFields(snapshots.map((snapshot) => snapshot?.kpi?.vtl_orders_count), ["current", "plan"]),
     activity: sumFields(extras.map((entry) => entry?.activity), ["prev_hours", "hours"]),
     previousTasks: sumFields(extras.map((entry) => entry?.tasks_prev), ["done", "total"]),

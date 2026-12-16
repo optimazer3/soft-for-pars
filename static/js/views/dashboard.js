@@ -49,6 +49,8 @@ const columns = [
   { key: "_exec", label: "План продаж", width: 93 },
   { key: "_forecast", label: "Прогноз", width: 96 },
   { key: "sales_amount", label: "Сумма заказов", width: 128 },
+  { key: "average_check", label: "Итого ср. чек", width: 104 },
+  { key: "selection_to_own_order", label: "Подбор → заказ", subtitle: "(наш)", title: metricLabel("selection_to_own_order"), width: 124 },
   { key: "vtl_orders_count", label: "Заказы ВТЛ", width: 81 },
   { key: "_activity", label: "Активность", width: 94 },
   { key: "_tasks_prev", label: "Задачи · прош.", title: "Задачи прошлой недели", width: 103 },
@@ -106,6 +108,9 @@ function totalsPanel(clients) {
     <span class="dashboard-total-label">${label}</span>${value}
   </div>`;
   const averageTitle = "Среднее по проектам со значением, отличным от 0%";
+  const meanKpi = (key, value) => metric(metricLabel(key),
+    html`<span class="cell-kpi"><span class="v">${formatValue(value, metricKind(key))}</span></span>`,
+    `${metricLabel(key)} · среднее по проектам с данными`);
   return html`<section class="dashboard-totals" aria-label="Итого по всем проектам" tabindex="0">
     <div class="dashboard-totals-title">
       <strong>ИТОГО</strong>
@@ -114,6 +119,8 @@ function totalsPanel(clients) {
     ${metric("План продаж", planCell(totals.execution == null ? null : { execution_percent: totals.execution }, "exec"), averageTitle)}
     ${metric("Прогноз", planCell(totals.forecast == null ? null : { forecast_percent: totals.forecast }, "forecast", { delta: totals.forecastDelta }), averageTitle)}
     ${metric("Сумма заказов", cellKpi("sales_amount", totals.sales))}
+    ${meanKpi("average_check", totals.averageCheck)}
+    ${meanKpi("selection_to_own_order", totals.selectionToOwnOrder)}
     ${metric("Заказы ВТЛ", cellKpi("vtl_orders_count", totals.orders))}
     ${metric("Активность", hoursCell(totals.activity))}
     ${metric("Задачи · прош.", ratioCell(totals.previousTasks), "Задачи прошлой недели")}
@@ -128,6 +135,7 @@ function totalsPanel(clients) {
 export async function render(root) {
   let day = reportDay();
   let data = await api.dashboard(day, true);
+  root.classList.add("dashboard-view");
   let mode = "table";
   let query = "";
   let sort = { key: "name", dir: 1 };
@@ -212,7 +220,8 @@ export async function render(root) {
         </div></td>
         <td class="num">${planCell(c.snapshot?.progress, "exec")}</td>
         <td class="num">${planCell(c.snapshot?.progress, "forecast")}</td>
-        ${["sales_amount", "vtl_orders_count"].map((k) => html`<td class="num">${cellKpi(k, c.snapshot?.kpi[k])}</td>`)}
+        ${["sales_amount", "average_check", "selection_to_own_order", "vtl_orders_count"].map((key) =>
+          html`<td class="num">${cellKpi(key, c.snapshot?.kpi?.[key])}</td>`)}
         <td class="num">${hoursCell(c.snapshot?.extras?.activity)}</td>
         <td class="num">${detailLink("tasks_prev", ratioCell(c.snapshot?.extras?.tasks_prev, tasksStatus(c.snapshot?.extras?.tasks_prev)), c.snapshot?.extras?.tasks_prev?.counts)}</td>
         <td class="num">${detailLink("tasks", ratioCell(c.snapshot?.extras?.tasks, "", true), c.snapshot?.extras?.tasks?.counts)}</td>

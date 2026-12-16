@@ -23,6 +23,10 @@ class MetricOverrides(BaseModel):
     sales_plan: Number | None = None
     orders_amount: Number | None = None
     orders_plan: Number | None = None
+    average_check: Number | None = None
+    average_check_plan: Number | None = None
+    selection_to_own_order: Number | None = None
+    selection_to_own_order_plan: Number | None = None
     vtl_count: Count | None = None
     vtl_plan: Count | None = None
     activity_hours: Number | None = None
@@ -47,6 +51,10 @@ METRIC_PATHS = {
     "sales_plan": ("progress", "plan_amount"),
     "orders_amount": ("kpi", "sales_amount", "current"),
     "orders_plan": ("kpi", "sales_amount", "plan"),
+    "average_check": ("kpi", "average_check", "current"),
+    "average_check_plan": ("kpi", "average_check", "plan"),
+    "selection_to_own_order": ("kpi", "selection_to_own_order", "current"),
+    "selection_to_own_order_plan": ("kpi", "selection_to_own_order", "plan"),
     "vtl_count": ("kpi", "vtl_orders_count", "current"),
     "vtl_plan": ("kpi", "vtl_orders_count", "plan"),
     "activity_hours": ("extras", "activity", "hours"),
@@ -165,7 +173,12 @@ def display_snapshot(snapshot: dict | None, signals: dict | None, override: dict
         target[key] = value
     if {"signals_done", "signals_total"}.intersection(override):
         extras["signals"]["day"] = day
-    for key, fields in (("sales_amount", {"orders_amount", "orders_plan"}), ("vtl_orders_count", {"vtl_count", "vtl_plan"})):
+    for key, fields in (
+        ("sales_amount", {"orders_amount", "orders_plan"}),
+        ("average_check", {"average_check", "average_check_plan"}),
+        ("selection_to_own_order", {"selection_to_own_order", "selection_to_own_order_plan"}),
+        ("vtl_orders_count", {"vtl_count", "vtl_plan"}),
+    ):
         metric = result["kpi"].get(key)
         if metric and fields.intersection(override):
             current, plan = metric.get("current"), metric.get("plan")
