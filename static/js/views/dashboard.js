@@ -45,22 +45,24 @@ function statusPill(c) {
 const sep = html`<span class="sep">·</span>`;
 
 const columns = [
-  { key: "name", label: "Клиент" },
-  { key: "_exec", label: "План продаж", width: 93 },
-  { key: "_forecast", label: "Прогноз", width: 96 },
-  { key: "sales_amount", label: "Сумма заказов", width: 128 },
-  { key: "average_check", label: "Итого ср. чек", width: 104 },
-  { key: "selection_to_own_order", label: "Подбор → заказ", subtitle: "(наш)", title: metricLabel("selection_to_own_order"), width: 124 },
-  { key: "vtl_orders_count", label: "Заказы ВТЛ", width: 81 },
-  { key: "_activity", label: "Активность", width: 94 },
-  { key: "_tasks_prev", label: "Задачи · прош.", title: "Задачи прошлой недели", width: 103 },
-  { key: "_tasks", label: "Задачи · тек.", subtitle: "(наличие записей)", title: "Задачи этой недели (наличие записей)", width: 112 },
-  { key: "_created", label: "Задач за день", title: "Задач поставлено за день", width: 92 },
-  { key: "_signals", label: "Сигналы", title: "Сигналы · разобрано / всего", width: 85 },
-  { key: "_analysis", label: "Задачи из анализа", title: "Задачи из анализа филиалов", width: 123 },
-  { key: "_badges", label: "Бейджи", width: 61 },
-  { key: "_date", label: "Данные актуальны на", width: 144 },
+  { key: "name", label: "Клиент", weight: 183 },
+  { key: "_exec", label: "План продаж", weight: 73 },
+  { key: "_forecast", label: "Прогноз", weight: 91 },
+  { key: "sales_amount", label: "Сумма заказов", weight: 119 },
+  { key: "average_check", label: "Итого ср. чек", weight: 90 },
+  { key: "selection_to_own_order", label: "Подбор → заказ", subtitle: "(наш)", title: metricLabel("selection_to_own_order"), weight: 99 },
+  { key: "vtl_orders_count", label: "Заказы ВТЛ", weight: 69 },
+  { key: "_activity", label: "Активность", weight: 77 },
+  { key: "_tasks_prev", label: "Задачи · прош.", title: "Задачи прошлой недели", weight: 83 },
+  { key: "_tasks", label: "Задачи · тек.", subtitle: "(наличие записей)", title: "Задачи этой недели (наличие записей)", weight: 98 },
+  { key: "_created", label: "Задач за день", title: "Задач поставлено за день", weight: 61 },
+  { key: "_signals", label: "Сигналы", title: "Сигналы · разобрано / всего", weight: 79 },
+  { key: "_analysis", label: "Задачи из анализа", title: "Задачи из анализа филиалов", weight: 71 },
+  { key: "_badges", label: "Бейджи", weight: 55 },
+  { key: "_date", label: "Данные актуальны на", weight: 85 },
 ];
+const columnWeights = [...columns.map(c => c.weight), 32]; // Last column holds the refresh button.
+const totalWeight = columnWeights.reduce((sum, weight) => sum + weight, 0);
 
 function panel(c, canSync = true) {
   const s = c.snapshot;
@@ -127,7 +129,7 @@ function totalsPanel(clients) {
     ${metric("Задачи · тек.", ratioCell(totals.currentTasks, "", true), "Задачи этой недели (наличие записей)")}
     ${metric("Задач за день", countCell(totals.tasksCreated))}
     ${metric("Сигналы", signalsCell(totals.signals), "Сигналы · разобрано / всего")}
-    ${metric("Задачи из анализа", countCell(totals.analysisTasks))}
+    ${metric("Из анализа", countCell(totals.analysisTasks), "Задачи из анализа филиалов")}
     ${metric("Бейджи", ratioCell(totals.badges))}
   </section>`;
 }
@@ -201,7 +203,7 @@ export async function render(root) {
     return html`${totalsPanel(data.clients)}
     <div class="table-wrap kpi-table-wrap" role="region" aria-label="Таблица показателей" tabindex="0" style="--visible-project-rows:${Math.max(1, list.length)}">
       <table class="grid kpi-table">
-      <colgroup><col>${columns.slice(1).map(({ width }) => html`<col style="width:${width}px">`)}<col style="width:42px"></colgroup>
+      <colgroup>${columnWeights.map(weight => html`<col style="width:${100 * weight / totalWeight}%">`)}</colgroup>
       <thead><tr>${columns.map(th)}<th scope="col" aria-label="Действия"></th></tr></thead>
       <tbody>${!list.length ? html`<tr><td class="cell-muted" colspan="${columns.length + 1}">Ничего не найдено. Попробуйте изменить запрос.</td></tr>` : ""}
       ${list.map((c) => html`<tr data-id="${c.id}">

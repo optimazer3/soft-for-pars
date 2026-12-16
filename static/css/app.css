@@ -406,7 +406,7 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 .grid tbody tr:hover { background: var(--row-hover); }
 .grid tbody tr:last-child td { border-bottom: 0; }
 .grid .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.grid.kpi-table { min-width: 1740px; font-size: 13px; line-height: 1.25; table-layout: fixed; }
+.grid.kpi-table { min-width: 1320px; font-size: 13px; line-height: 1.25; table-layout: fixed; }
 .view-page:has(.kpi-table-wrap) {
   display: flex; flex-direction: column; max-height: calc(100dvh - var(--topbar-height));
 }
@@ -428,10 +428,7 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 }
 .dashboard-totals {
   display: grid; flex-shrink: 0; align-items: stretch; gap: 0;
-  grid-template-columns: minmax(98px, .95fr) minmax(87px, .9fr) minmax(100px, 1fr)
-    minmax(146px, 1.4fr) minmax(100px, 1fr) minmax(142px, 1.3fr)
-    minmax(92px, .9fr) minmax(94px, .95fr) minmax(95px, 1fr)
-    minmax(104px, 1.05fr) minmax(101px, 1fr) minmax(84px, .8fr) minmax(124px, 1fr) minmax(64px, .65fr);
+  grid-auto-flow: column; grid-auto-columns: minmax(max-content, auto);
   padding: 7px 5px 7px 8px; border: 1px solid var(--accent-ring);
   border-radius: var(--r-lg); background: var(--surface-1); overflow-x: auto;
   font-variant-numeric: tabular-nums;
@@ -444,10 +441,11 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 .dashboard-totals-title strong { font-size: 15px; font-weight: 680; }
 .dashboard-totals-title span { font-size: 11.5px; }
 .dashboard-total {
-  display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
-  gap: 3px; padding-inline: 8px; border-inline-start: 1px solid var(--line);
+  display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start;
+  gap: 3px; padding-inline: 6px; border-inline-start: 1px solid var(--line);
   white-space: nowrap; line-height: 1.15;
 }
+.dashboard-total .mini-track { width: 65px; }
 .dashboard-total-label { color: var(--text-2); font-size: 11px; }
 .dashboard-total :is(.cell-kpi, .plan-cell) { align-items: flex-start; gap: 3px; min-width: 0; }
 .dashboard-total .v { font-size: 14px; }
@@ -463,9 +461,15 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
   .dashboard-total .p { font-size: 11.5px; }
   .kpi-table-wrap .kpi-table tbody .v { font-size: 14px; }
 }
+@media (max-width: 1599px) {
+  .dashboard-total { padding-inline: 5px; }
+  .dashboard-total-label, .dashboard-total .p { font-size: 11px; }
+  .dashboard-total .v { font-size: 14px; gap: 4px; }
+  .dashboard-totals-title { padding-inline: 7px; }
+}
 .grid.kpi-table th, .grid.kpi-table td.num { text-align: center; }
 .grid.kpi-table th:first-child { text-align: left; }
-.grid.kpi-table th { vertical-align: middle; line-height: 1.3; }
+.grid.kpi-table th { vertical-align: middle; line-height: 1.3; font-size: 12px; }
 .grid.kpi-table .column-label {
   position: relative;
   display: inline-flex;
@@ -478,7 +482,7 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
   background: none;
   color: inherit;
   cursor: pointer;
-  white-space: nowrap;
+  white-space: normal; text-wrap: balance; max-width: 100%;
 }
 .grid.kpi-table .column-label small { font-size: 10.5px; font-weight: 400; line-height: 13px; }
 .recording-count { color: var(--text-2); margin-left: 4px; font-size: .9em; }
@@ -486,7 +490,7 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 .grid.kpi-table .arrow {
   position: absolute;
   top: calc(50% - 4px);
-  left: calc(100% + 2px);
+  left: 100%; font-size: 7px;
   margin: 0;
 }
 .grid.kpi-table .column-label:has(small) .arrow { top: 2px; }
@@ -496,10 +500,10 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 }
 #report-status.is-reserved[hidden] { visibility: hidden; }
 .signal-status { color: var(--text-2); margin-bottom: 12px; }
-.grid.kpi-table td, .grid.kpi-table th { padding-left: 7px; padding-right: 7px; }
-.grid.kpi-table th { padding: 8px 4px; }
+.grid.kpi-table td, .grid.kpi-table th { padding-inline: 3px; }
+.grid.kpi-table th { padding: 6px 5px; }
 .grid.kpi-table td { padding-block: 6px; }
-.grid.kpi-table td:last-child, .grid.kpi-table th:last-child { padding-right: 10px; padding-left: 0; }
+.grid.kpi-table td:last-child, .grid.kpi-table th:last-child { padding-right: 3px; padding-left: 0; }
 .grid.kpi-table .client-cell { min-width: 0; gap: 7px; }
 .grid.kpi-table .client-cell .avatar { width: 28px; height: 28px; flex: 0 0 auto; }
 .grid.kpi-table .client-cell > span { min-width: 0; }
@@ -513,7 +517,7 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 }
 .grid.kpi-table :is(.cell-kpi, .plan-cell) { align-items: center; width: 100%; }
 .grid.kpi-table :is(.cell-kpi, .plan-cell) :is(.v, .p) { max-width: 100%; overflow: hidden; }
-.project-cell { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+.project-cell { display: flex; justify-content: flex-start; align-items: center; gap: 4px; }
 .project-cell .icon-btn { flex: 0 0 auto; width: 26px; height: 26px; }
 .project-actions { display: flex; flex: 0 0 auto; flex-direction: column; }
 .project-actions .icon-btn { width: 26px; height: 19px; }
@@ -528,7 +532,17 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 .tile .detail-link { display: block; }
 .grid.kpi-table .plan-cell { min-width: 0; }
 .grid.kpi-table .mini-track { width: 68px; max-width: 100%; }
-.grid.kpi-table td:first-child, .grid.kpi-table th:first-child { padding-left: 16px; }
+.grid.kpi-table td:first-child, .grid.kpi-table th:first-child { padding-left: 9px; }
+.grid.kpi-table .row-actions .icon-btn { width: 28px; }
+.grid.kpi-table .v { gap: 4px; }
+@media (max-width: 1499px) {
+  .grid.kpi-table th { font-size: 11px; }
+  .grid.kpi-table .column-label small { font-size: 10px; }
+  .grid.kpi-table :is(.cell-kpi, .plan-cell) .p { font-size: 11px; }
+  .kpi-table-wrap .kpi-table tbody .v { font-size: 13px; }
+  .grid.kpi-table .client-cell { gap: 4px; }
+  .grid.kpi-table .project-actions .icon-btn { width: 21px; }
+}
 @media (min-width: 981px) and (max-height: 900px) {
   .kpi-table-wrap .grid.kpi-table td { padding-block: 2px; }
   .kpi-table-wrap .grid.kpi-table th { padding-block: 5px; }
