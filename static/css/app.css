@@ -466,10 +466,11 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 }
 .grid.kpi-table th, .grid.kpi-table td.num { text-align: center; }
 .grid.kpi-table th:first-child { text-align: left; }
+.kpi-table th { position: relative; }
 .grid.kpi-table th { vertical-align: middle; line-height: 1.3; font-size: 12px; }
 .grid.kpi-table .column-label {
-  position: relative;
   display: inline-flex;
+  vertical-align: middle;
   flex-direction: column;
   justify-content: center;
   min-height: 29px;
@@ -486,11 +487,12 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 .grid.kpi-table .v .recording-count { flex-shrink: 0; }
 .grid.kpi-table .arrow {
   position: absolute;
-  top: calc(50% - 4px);
-  left: 100%; font-size: 7px;
-  margin: 0;
+  inset-block: 0; inset-inline-end: 2px;
+  margin: auto 0;
+  width: 6px; height: 5px;
+  font-size: 0; background: currentColor;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
-.grid.kpi-table .column-label:has(small) .arrow { top: 2px; }
 #report-status[hidden] { display: none; }
 #report-status.is-reserved {
   display: block; min-height: 1.4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -498,7 +500,7 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 #report-status.is-reserved[hidden] { visibility: hidden; }
 .signal-status { color: var(--text-2); margin-bottom: 12px; }
 .grid.kpi-table td, .grid.kpi-table th { padding-inline: 3px; }
-.grid.kpi-table th { padding: 6px 5px; }
+.grid.kpi-table th { padding: 6px 10px 6px 2px; }
 .grid.kpi-table td { padding-block: 6px; }
 .grid.kpi-table td:last-child, .grid.kpi-table th:last-child { padding-right: 3px; padding-left: 0; }
 .grid.kpi-table .client-cell { min-width: 0; gap: 7px; }
