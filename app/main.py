@@ -32,7 +32,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 # KPI metrics shown on the dashboard (the rest of the summary comes from progress/extras).
-KEY_METRICS = ["sales_amount", "vtl_orders_count"]
+KEY_METRICS = ["sales_amount", "average_check", "selection_to_own_order", "vtl_orders_count"]
 
 
 @contextlib.asynccontextmanager
