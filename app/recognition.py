@@ -26,6 +26,7 @@ PROJECTS = (
     ("medoptika.optmzr.ru", "МедОптика", 1),
     ("familyoptics.optmzr.ru", "Семейная Оптика", 1),
 )
+WEDNESDAY_PROJECTS = {"imoptika.optmzr.ru", "nadin.optmzr.ru"}
 ROLES = {"врач": "doctors", "doctor": "doctors",
          "консультант": "consultants", "consultant": "consultants"}
 
@@ -72,18 +73,29 @@ def available_weeks(now: datetime) -> list[date]:
     return [current - timedelta(weeks=i) for i in range(HISTORY_WEEKS + 1)]
 
 
+def collection_sundays(now: datetime) -> tuple[datetime, ...]:
+    latest = latest_sunday_slot(now)
+    upcoming = latest + timedelta(weeks=1)
+    # From Wednesday at 11:00, the in-progress week is also due for collection.
+    if upcoming - timedelta(days=4) <= now:
+        return latest, upcoming
+    return (latest,)
+
+
 def projects(now, sunday, enabled):
     start = (sunday.date() - timedelta(days=6)).isoformat()
     monday = sunday + timedelta(days=1)
+    wednesday = sunday - timedelta(days=4)
     rows = db.query("""
         SELECT c.id, c.base_url, c.enabled, r.slot, r.host, r.checked_at, r.result
         FROM app.clients c LEFT JOIN app.recognition_reports r ON r.client_id=c.id
-          AND r.slot IN (%s, %s)
+          AND r.slot IN (%s, %s, %s)
         ORDER BY c.enabled DESC, c.id
-    """, (sunday.date(), monday.date()))
+    """, (wednesday.date(), sunday.date(), monday.date()))
     for host, name, offset in PROJECTS:
-        preliminary = offset == 0 and now < monday
-        slot = sunday if preliminary else monday
+        slot = sunday if offset == 0 and now < monday else monday
+        if host in WEDNESDAY_PROJECTS and wednesday <= now < slot:
+            slot = wednesday
         through = slot.date() - timedelta(days=1)
         client = next((r for r in rows if urlsplit(r["base_url"]).hostname == host), None)
         item = dict(name=name, host=host, slot=slot, through=through, status="waiting")
@@ -127,7 +139,7 @@ def projects(now, sunday, enabled):
 def report(now, week: date | None = None):
     weeks = available_weeks(now)
     if week is None:
-        week = latest_sunday_slot(now).date() - timedelta(days=6)
+        week = collection_sundays(now)[-1].date() - timedelta(days=6)
     sunday = datetime.combine(week + timedelta(days=6), time(11), SAMARA)
     enabled = db.get_settings()["schedule_enabled"]
     items = list(projects(now, sunday, enabled))
@@ -181,17 +193,17 @@ async def refresh_project(item, start, through, now, manual=False):
 
 
 async def collect(now):
-    sunday = latest_sunday_slot(now)
-    start = sunday.date() - timedelta(days=6)
-    items = await asyncio.to_thread(lambda: list(projects(now, sunday, True)))
-    for item in items:
-        if item["status"] in {"error", "loading"}:
-            delay = 2 if item["status"] == "loading" else 15
-            if now - item["checked_at"] < timedelta(minutes=delay):
+    for sunday in collection_sundays(now):
+        start = sunday.date() - timedelta(days=6)
+        items = await asyncio.to_thread(lambda: list(projects(now, sunday, True)))
+        for item in items:
+            if item["status"] in {"error", "loading"}:
+                delay = 2 if item["status"] == "loading" else 15
+                if now - item["checked_at"] < timedelta(minutes=delay):
+                    continue
+            elif item["status"] != "pending":
                 continue
-        elif item["status"] != "pending":
-            continue
-        await refresh_project(item, start, item["through"], now)
+            await refresh_project(item, start, item["through"], now)
 
 
 async def collect_manually(week: date, state: dict) -> None:

@@ -58,11 +58,70 @@ class RecognitionTests(unittest.IsolatedAsyncioTestCase):
         sunday = datetime(2026, 12, 13, 7, tzinfo=timezone.utc)
         self.assertEqual(rec.latest_sunday_slot(sunday - timedelta(seconds=1)).day, 6)
         self.assertEqual([p["status"] for p in rec.projects(sunday, sunday, True)],
-                         ["pending"] + ["waiting"] * 5)
+                         ["pending", "waiting", "waiting", "pending", "waiting", "waiting"])
         monday = sunday + timedelta(days=1)
         projects = list(rec.projects(monday, sunday, True))
         self.assertEqual([p["id"] for p in projects], [5, 4, 3, 2, 1, 0])
         self.assertEqual([p["slot"] for p in projects], [monday] * 6)
+
+    @patch.object(rec.db, "get_settings", return_value={"schedule_enabled": True})
+    @patch.object(rec.db, "execute")
+    @patch.object(rec.db, "query")
+    @patch.object(rec.collector, "report_client", new_callable=AsyncMock)
+    async def test_wednesday_refreshes_only_imoptika_and_nadin(self, login, query, execute, _settings):
+        hosts = [host for host, _, _ in rec.PROJECTS]
+        saved = {}
+
+        def read_reports(_sql, slots):
+            rows = []
+            for client_id, host in enumerate(hosts):
+                client = dict(id=client_id, base_url="https://" + host, enabled=True)
+                reports = [saved[client_id, slot] for slot in slots if (client_id, slot) in saved]
+                rows.extend([{**client, **report} for report in reports] or [dict(client, slot=None)])
+            return rows
+
+        def save_report(_sql, params):
+            client_id, slot, host, checked_at, result = params[:5]
+            saved[client_id, slot] = dict(slot=slot, host=host, checked_at=checked_at, result=result.obj)
+
+        async def open_project(client_id):
+            client = AsyncMock(host=hosts[client_id])
+            client._get_json.return_value = {"assignments": [row(13), row(14), row(15), row(16)]}
+            return client
+
+        query.side_effect = read_reports
+        execute.side_effect = save_report
+        login.side_effect = open_project
+
+        monday = datetime(2026, 12, 14, 11, tzinfo=rec.SAMARA)
+        wednesday = monday + timedelta(days=2)
+        await rec.collect(monday)
+        self.assertEqual({key[0] for key in saved if key[1] == monday.date()}, set(range(6)))
+        self.assertEqual(rec.report(wednesday - timedelta(seconds=1))["week_start"], date(2026, 12, 7))
+        await rec.collect(wednesday - timedelta(seconds=1))
+        self.assertEqual(execute.call_count, 6)
+
+        await rec.collect(wednesday)
+        expected = {0, 3}  # Имидж and Надин
+        self.assertEqual({key[0] for key in saved if key[1] == wednesday.date()}, expected)
+        report = rec.report(wednesday)
+        self.assertEqual(report["week_start"], monday.date())
+        for item in report["projects"]:
+            if item["id"] in expected:
+                self.assertEqual(item["status"], "ready")
+                self.assertEqual(item["result"]["doctors"]["dates"], ["2026-12-14", "2026-12-15"])
+                self.assertTrue(item["preliminary"])
+            else:
+                self.assertEqual(item["status"], "waiting")
+        await rec.collect(wednesday + timedelta(hours=1))
+        self.assertEqual(execute.call_count, 8)
+
+        sunday = monday + timedelta(days=6)
+        await rec.collect(sunday)
+        self.assertEqual(saved[0, sunday.date()]["result"]["through"], "2026-12-19")
+        next_monday = monday + timedelta(days=7)
+        await rec.collect(next_monday)
+        self.assertEqual({key[0] for key in saved if key[1] == next_monday.date()}, set(range(6)))
 
     @patch.object(rec.db, "execute")
     @patch.object(rec.db, "query")
