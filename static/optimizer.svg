@@ -6,5 +6,5 @@
     </linearGradient>
   </defs>
   <rect width="80" height="80" rx="30" fill="url(#blue)"/>
-  <path fill="#0b1019" d="M7 70C34 36 33 45 22 22C39 31 41 31 57 22C48 39 48 41 57 58C35 46 43 47 9 72Z"/>
+  <path fill="#fff" d="M7 70C34 36 33 45 22 22C39 31 41 31 57 22C48 39 48 41 57 58C35 46 43 47 9 72Z"/>
 </svg>
