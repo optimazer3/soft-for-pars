@@ -16,8 +16,8 @@ export function showLogin(onSuccess) {
     <div class="login-screen">
       <div class="login-orbs" aria-hidden="true"><i></i><i></i></div>
       <form class="login-card" id="login-form" autocomplete="on" novalidate>
-        <img class="login-logo" src="/static/optimizer.svg" alt="" width="52" height="52">
-        <h1>Optimizer <b>Сводка</b></h1>
+        <span class="login-logo"><img src="/static/optimizer.svg" alt="" width="52" height="52"></span>
+        <h1>Optimizer <b>Свод</b></h1>
         <p class="login-sub">Войдите, чтобы продолжить</p>
         <div class="field"><input id="l-login" name="username" placeholder=" " autocomplete="username" value="${lastLogin}" spellcheck="false" required><label for="l-login">Логин</label></div>
         <div class="field">
